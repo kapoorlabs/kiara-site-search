@@ -5,3 +5,6 @@ export * from "./html.js";
 export * from "./indexer.js";
 export * from "./searcher.js";
 export * from "./embedder.js";
+export * from "./pipeline/stopwords.js";
+export * from "./pipeline/synonyms.js";
+export * from "./pipeline/normalize.js";
