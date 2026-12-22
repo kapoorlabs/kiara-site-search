@@ -1,0 +1,44 @@
+{
+  "name": "@kapoorlabs/kiara-site-search",
+  "version": "0.1.0",
+  "description": "Filter-first, private, in-process search for static sites: index Markdown or HTML once, ship a JSON bundle, search with typo-tolerant Kiara — no server, no tracking, no CDN calls.",
+  "type": "module",
+  "license": "MIT",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./element": {
+      "types": "./dist/element.d.ts",
+      "import": "./dist/element.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "bin": {
+    "kiara-index": "./dist/cli.js"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "index:demo": "npm run build && node dist/cli.js demo/docs -o demo/public/search-index.json --base-url /docs/",
+    "build:demo": "vite build demo --outDir ../demo-dist --emptyOutDir",
+    "demo": "npm run build && npm run index:demo && npm run build:demo && node scripts/serve.mjs demo-dist 4173"
+  },
+  "dependencies": {
+    "@kapoorlabs/kiara-ts": "^1.2.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.6.0",
+    "vite": "^6.0.0",
+    "vitest": "^3.0.0"
+  }
+}
