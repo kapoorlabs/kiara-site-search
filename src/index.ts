@@ -10,3 +10,4 @@ export * from "./pipeline/synonyms.js";
 export * from "./pipeline/normalize.js";
 export * from "./graph/model.js";
 export * from "./graph/okf.js";
+export * from "./graph/links.js";
