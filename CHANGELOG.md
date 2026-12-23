@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **`kiara-mcp` `--max-file-chars`** now bounds the `fileContent` returned to
+  the LLM (search results and `get_document`), not just what gets indexed.
+- **`list_documents`** no longer drops leaf-section text when the graph was
+  built with `--graph-depth section`.
+- **Search tool file coverage**: when a saturated row pool fills with one
+  huge file's paragraphs, the server widens the pool once (4×) so the
+  requested number of files is actually returned; `--row-pool` tunes the base.
+- `kiara-index` prints clean `kiara-index: <message>` errors instead of stack
+  traces; `kiara-mcp` gained `--row-pool <n>`.
+
 ## 0.3.0 — MCP server + pure OKF graphs
 
 ### Added
