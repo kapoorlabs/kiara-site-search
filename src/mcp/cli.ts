@@ -1,0 +1,132 @@
+#!/usr/bin/env node
+import type { FieldSpec } from "../types.js";
+import type { GraphDepth } from "../graph/builder.js";
+import { startMcpServer, type KiaraMcpOptions } from "./server.js";
+
+const USAGE = `kiara-mcp — local MCP server exposing Kiara knowledge-graph search over stdio
+
+Usage:
+  kiara-mcp <target> [options]
+
+The target is either a docs directory (an OKF knowledge graph is generated at
+startup and written to --okf-out) or an existing *.okf.json graph file.
+
+Options:
+  --stopwords <file>   Stop-word list file — replaces the built-in Snowball list
+  --synonyms <file>    Synonym file — replaces the built-in seed
+  --no-normalize       Index raw tokens: skip stop-word removal, stemming and
+                       synonyms (applies when the OKF is projected onto the index)
+  --graph-depth <d>    Deepest graph node: paragraph | section (default: paragraph)
+  --base-url <prefix>  Prefix for page URLs, e.g. "/docs/" (docs mode)
+  --field name:type    Extra structured field from front matter; type is
+                       text | number | boolean (repeatable)
+  --okf-out <file>     OKF output path for docs mode (default: knowledge-graph.okf.json)
+  --max-file-chars <n> Truncate indexed file content to n characters (default: off)
+  -h, --help           Show this help
+
+Tools exposed to the MCP client:
+  search { query, limit? }    Top files with matched paragraphs + full file content
+  list_documents {}           Every indexed document (path, title, paragraphs)
+  get_document { path }       Full text of one document
+
+Example MCP client config (e.g. Claude Desktop):
+  { "mcpServers": { "kiara": { "command": "npx", "args":
+      ["-y", "-p", "@kapoorlabs/kiara-site-search", "kiara-mcp", "/path/to/docs"] } } }
+`;
+
+/** Mutable accumulator for CLI parsing (KiaraMcpOptions props are readonly). */
+interface ParsedMcpArgs {
+  target: string;
+  stopwordsFile: string | null;
+  synonymsFile: string | null;
+  normalize: boolean;
+  graphDepth: GraphDepth;
+  baseUrl: string;
+  fields: FieldSpec[];
+  okfOut: string | null;
+  maxFileChars?: number;
+  help: boolean;
+}
+
+function parseArgs(argv: readonly string[]): ParsedMcpArgs {
+  const options: ParsedMcpArgs = {
+    target: "",
+    stopwordsFile: null,
+    synonymsFile: null,
+    normalize: true,
+    graphDepth: "paragraph",
+    baseUrl: "",
+    fields: [],
+    okfOut: null,
+    help: false,
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "-h" || arg === "--help") {
+      options.help = true;
+    } else if (arg === "--stopwords") {
+      options.stopwordsFile = argv[++i] ?? fail("Missing value for --stopwords");
+    } else if (arg === "--synonyms") {
+      options.synonymsFile = argv[++i] ?? fail("Missing value for --synonyms");
+    } else if (arg === "--no-normalize") {
+      options.normalize = false;
+    } else if (arg === "--graph-depth") {
+      const value = argv[++i] ?? fail("Missing value for --graph-depth");
+      if (value !== "paragraph" && value !== "section") {
+        fail(`Invalid --graph-depth "${value}" (expected paragraph|section)`);
+      }
+      options.graphDepth = value as GraphDepth;
+    } else if (arg === "--base-url") {
+      options.baseUrl = argv[++i] ?? fail("Missing value for --base-url");
+    } else if (arg === "--field") {
+      const raw = argv[++i] ?? fail("Missing value for --field");
+      const [name, type = "text"] = raw.split(":");
+      if (!name || !["text", "number", "boolean"].includes(type)) {
+        fail(`Invalid --field "${raw}" (expected name:text|number|boolean)`);
+      }
+      options.fields = [...options.fields, { name, type: type as FieldSpec["type"] }];
+    } else if (arg === "--okf-out") {
+      options.okfOut = argv[++i] ?? fail("Missing value for --okf-out");
+    } else if (arg === "--max-file-chars") {
+      const raw = argv[++i] ?? fail("Missing value for --max-file-chars");
+      const value = Number(raw);
+      if (!Number.isInteger(value) || value <= 0) {
+        fail(`Invalid --max-file-chars "${raw}" (expected a positive integer)`);
+      }
+      options.maxFileChars = value;
+    } else if (arg.startsWith("-")) {
+      fail(`Unknown option "${arg}"`);
+    } else if (!options.target) {
+      options.target = arg;
+    } else {
+      fail(`Unexpected argument "${arg}"`);
+    }
+  }
+  if (options.help) {
+    process.stderr.write(USAGE);
+    process.exit(0);
+  }
+  if (!options.target) fail("Missing <target> argument (docs directory or *.okf.json file)");
+  return options;
+}
+
+function fail(message: string): never {
+  process.stderr.write(`kiara-mcp: ${message}\n\n${USAGE}`);
+  process.exit(1);
+}
+
+const options = parseArgs(process.argv.slice(2));
+
+// Clean shutdown on signals; stdin end means the client disconnected.
+process.on("SIGINT", () => process.exit(0));
+process.on("SIGTERM", () => process.exit(0));
+process.stdin.on("end", () => process.exit(0));
+
+try {
+  await startMcpServer(options);
+} catch (error) {
+  process.stderr.write(
+    `kiara-mcp: ${error instanceof Error ? error.message : String(error)}\n`,
+  );
+  process.exit(1);
+}

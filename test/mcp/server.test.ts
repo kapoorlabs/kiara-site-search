@@ -1,0 +1,190 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { createKiaraMcpServer, MCP_SERVER_VERSION } from "../../src/mcp/server.js";
+
+const PAYMENTS_MD = `---
+title: Payments Guide
+---
+
+# Payments Guide
+
+Pay with a credit card or bank transfer.
+
+Payments fail when the card is expired.
+
+## Errors
+
+An exception occurs when the request times out.
+`;
+
+const SHIPPING_MD = `---
+title: Shipping Policy
+---
+
+# Shipping Policy
+
+We ship worldwide within five business days.
+
+Tracking numbers are emailed after dispatch.
+`;
+
+let root: string | undefined;
+
+function makeDocsRoot(): string {
+  root = mkdtempSync(join(tmpdir(), "kiara-mcp-test-"));
+  const docs = join(root, "docs");
+  mkdirSync(docs, { recursive: true });
+  writeFileSync(join(docs, "payments.md"), PAYMENTS_MD);
+  writeFileSync(join(docs, "shipping.md"), SHIPPING_MD);
+  return docs;
+}
+
+afterAll(() => {
+  if (root) rmSync(root, { recursive: true, force: true });
+});
+
+/** Spin up the server in-process and connect it to a client over memory. */
+async function connectServer(target: string, extra: Record<string, unknown> = {}) {
+  const server = await createKiaraMcpServer({ target, cwd: root, ...extra });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test-client", version: "1.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  return client;
+}
+
+function parsePayload(result: CallToolResult): any {
+  expect(result.isError).toBeUndefined();
+  return JSON.parse((result.content?.[0] as { type: "text"; text: string }).text);
+}
+
+describe("kiara mcp server", () => {
+  it("reports the server version", () => {
+    expect(MCP_SERVER_VERSION).toBe("0.3.0");
+  });
+
+  it("throws for a missing target", async () => {
+    await expect(createKiaraMcpServer({ target: "./no-such-dir" })).rejects.toThrow(
+      /target not found/,
+    );
+  });
+
+  it("indexes a docs directory, writes OKF, and answers searches", async () => {
+    const docs = makeDocsRoot();
+    const client = await connectServer(docs);
+
+    const tools = await client.listTools();
+    expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
+      "get_document",
+      "list_documents",
+      "search",
+    ]);
+
+    const search = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "payments" } })) as CallToolResult,
+    );
+    expect(search.query).toBe("payments");
+    expect(search.results.length).toBeGreaterThan(0);
+    expect(search.results[0].filename).toBe("payments.md");
+    expect(Array.isArray(search.results[0].paragraphMatch)).toBe(true);
+    expect(search.results[0].paragraphMatch.length).toBeGreaterThan(0);
+    expect(search.results[0].fileContent).toContain("credit card");
+
+    // The OKF artifact was generated at startup next to the session cwd.
+    const okf = JSON.parse(readFileSync(join(root!, "knowledge-graph.okf.json"), "utf8"));
+    expect(okf.okf).toBe("1.1");
+  });
+
+  it("groups matched paragraphs per file with the whole file content", async () => {
+    const docs = makeDocsRoot();
+    const client = await connectServer(docs);
+
+    // "failure" normalizes to the fail/failure/failed synonym group →
+    // matches "Payments fail when the card is expired."
+    const search = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "failure", limit: 3 } })) as CallToolResult,
+    );
+    expect(search.results.length).toBeGreaterThan(0);
+    const hit = search.results.find((r: any) => r.filename === "payments.md");
+    expect(hit).toBeDefined();
+    expect(hit.paragraphMatch.length).toBeGreaterThan(0);
+    expect(hit.fileContent).toContain("expired");
+  });
+
+  it("returns the default top-5 limit for broad queries", async () => {
+    const docs = makeDocsRoot();
+    // A doc set of 6 files so the 5-cap is observable.
+    for (let i = 0; i < 6; i++) {
+      writeFileSync(join(docs, `doc-${i}.md`), `# Doc ${i}\n\nUnique token zebra${i} and payments.\n`);
+    }
+    const client = await connectServer(docs);
+    const search = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "payments" } })) as CallToolResult,
+    );
+    expect(search.results.length).toBeLessThanOrEqual(5);
+    expect(search.results.length).toBeGreaterThan(0);
+  });
+
+  it("lists documents with paths, titles and paragraphs", async () => {
+    const docs = makeDocsRoot();
+    const client = await connectServer(docs);
+    const payload = parsePayload((await client.callTool({ name: "list_documents", arguments: {} })) as CallToolResult);
+    const paths = payload.documents.map((doc: any) => doc.path).sort();
+    expect(paths).toEqual(["payments.md", "shipping.md"]);
+    const payments = payload.documents.find((doc: any) => doc.path === "payments.md");
+    expect(payments.title).toBe("Payments Guide");
+    expect(payments.paragraphs.join(" ")).toContain("bank transfer");
+  });
+
+  it("gets a document and fails loudly for unknown paths", async () => {
+    const docs = makeDocsRoot();
+    const client = await connectServer(docs);
+
+    const got = parsePayload(
+      (await client.callTool({ name: "get_document", arguments: { path: "payments.md" } })) as CallToolResult,
+    );
+    expect(got.filename).toBe("payments.md");
+    expect(got.fileContent).toContain("bank transfer");
+
+    const missing = (await client.callTool({
+      name: "get_document",
+      arguments: { path: "nope.md" },
+    })) as CallToolResult;
+    expect(missing.isError).toBe(true);
+    expect((missing.content?.[0] as any).text).toContain("document not found");
+  });
+
+  it("serves an existing OKF graph without re-generating it", async () => {
+    const docs = makeDocsRoot();
+    await connectServer(docs); // generates knowledge-graph.okf.json in root
+    const okfPath = join(root!, "knowledge-graph.okf.json");
+    expect(readFileSync(okfPath, "utf8")).toContain("\"okf\": \"1.1\"");
+
+    const client = await connectServer(okfPath);
+    const search = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "tracking" } })) as CallToolResult,
+    );
+    expect(search.results[0]?.filename ?? "").toBe("shipping.md");
+  });
+
+  it("honors raw-token indexing with normalize: false", async () => {
+    const docs = makeDocsRoot();
+    const client = await connectServer(docs, { normalize: false, okfOut: "raw.okf.json" });
+    // With the pipeline off, "failure" no longer maps to "fail" — the
+    // payments doc should not surface for the synonym-only query.
+    const search = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "failure" } })) as CallToolResult,
+    );
+    expect(search.results.find((r: any) => r.filename === "payments.md")).toBeUndefined();
+  });
+
+  it("rejects non-OKF file targets", async () => {
+    await expect(createKiaraMcpServer({ target: join(root!, "docs", "payments.md") })).rejects.toThrow(
+      /unsupported target/,
+    );
+  });
+});

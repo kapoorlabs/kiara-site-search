@@ -14,6 +14,10 @@
     "./element": {
       "types": "./dist/element.d.ts",
       "import": "./dist/element.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp/server.d.ts",
+      "import": "./dist/mcp/server.js"
     }
   },
   "files": [
@@ -22,7 +26,8 @@
     "LICENSE"
   ],
   "bin": {
-    "kiara-index": "./dist/cli.js"
+    "kiara-index": "./dist/cli.js",
+    "kiara-mcp": "./dist/mcp/cli.js"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -33,7 +38,9 @@
     "demo": "npm run build && npm run index:demo && npm run build:demo && node scripts/serve.mjs demo-dist 4173"
   },
   "dependencies": {
-    "@kapoorlabs/kiara-ts": "^1.2.2"
+    "@kapoorlabs/kiara-ts": "^1.2.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
