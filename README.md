@@ -2,241 +2,143 @@
 
 # 🧭 kiara-site-search
 
-**Point a CLI at your docs. Get a knowledge graph and search that forgives
-typos, understands synonyms, and runs entirely in your visitor's browser.**
+**Search that understands your docs — on your website, in your AI agent, and
+in an open format you own.**
 
-`npx kiara-index ./docs` — that's the whole setup.
+Typos forgiven · synonyms understood · no server · no API keys · no tracking
 
 [![npm version](https://img.shields.io/npm/v/@kapoorlabs/kiara-site-search.svg)](https://www.npmjs.com/package/@kapoorlabs/kiara-site-search)
 [![CI](https://github.com/kapoorlabs/kiara-site-search/actions/workflows/ci.yml/badge.svg)](https://github.com/kapoorlabs/kiara-site-search/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](./PLAN.md)
-
-**No server · No API keys · No tracking · No network calls at query time**
 
 </div>
 
 ---
 
-## Why you want this
+## What you can do with it
 
-| Without kiara | With kiara |
-| --- | --- |
-| Spin up a search service, manage an index, pay for hosting | **One CLI command** — ship a static JSON file next to your docs |
-| Visitors' keystrokes hit someone's API | **Everything runs on-device** — private by construction |
-| "Paymnt" finds nothing | **Typo forgiveness** — every hierarchy layer is a one-edit-away match |
-| Docs say *error*, user searches *exception* | **Synonym canonicalization** — a built-in thesaurus makes them meet |
-| Search returns a flat list of pages | **A real knowledge graph** — hierarchy + cross-doc links, searched layer by layer |
-| Your knowledge is locked in a vendor's index | **[Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) in and out** — plain Markdown folders, readable by humans and any OKF tool |
+| You want to… | Run | You get |
+| --- | --- | --- |
+| 🔍 **Add search to your docs site** | `kiara-index ./docs` | A search box that finds the right section even when visitors misspell or use different words, with no backend |
+| 🤖 **Let your AI agent search your docs** | `kiara-mcp ./docs` | A search tool for Claude Desktop, VS Code or any MCP client that returns the matching paragraph and the whole file |
+| 📂 **Own your knowledge in an open format** | `kiara-index ./docs --okf` | Your docs as an [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) bundle: plain Markdown that any OKF tool can read, visualize or extend |
 
-And for the AI era: the same knowledge graph plugs into any MCP client, so
-**your coding agent can search your docs as a tool** — see
-[Give your agent search](#-give-your-agent-search-mcp).
+All three start from the same thing you already have: **a folder of Markdown
+or HTML files.**
 
-## The 60-second tour
+## What your users experience
+
+Your docs say one thing; people type another. kiara closes that gap:
+
+| Someone searches for… | Your docs actually say… | kiara finds |
+| --- | --- | --- |
+| `paymnt terms` | "Payment terms are net 30…" | **Payments Guide** ✅ *(typo fixed)* |
+| `seutp` | "## Setup" | **Getting Started › Setup** ✅ *(typo fixed)* |
+| `exception handling` | "## Error handling" | **Troubleshooting › Error handling** ✅ *(synonym)* |
+| `upload failure` | "When an upload hits an error…" | **Troubleshooting › Error handling** ✅ *(synonym)* |
+| `uplaod fault` | same | **Troubleshooting › Error handling** ✅ *(typo + synonym)* |
+
+Results point to the **exact section**, with a breadcrumb such as
+`Payments Guide › Refunds`, not just the page.
+
+---
+
+## 🔍 Add search to your docs site
+
+Takes about two minutes, with no account and no server.
 
 ```mermaid
 flowchart LR
-    docs["📝 Your docs<br/>Markdown · HTML"] -->|"npx kiara-index ./docs"| cli["🧠 kiara-index"]
-    okfin["📂 OKF bundle<br/>(from any OKF tool)"] -->|"npx kiara-index ./knowledge"| cli
-    cli --> bundle["📦 Search bundle<br/><code>search-index.json</code>"]
-    cli -.->|"--okf (optional)"| okf["🗺️ OKF bundle<br/><code>knowledge/</code>"]
-    bundle --> element["🔍 &lt;kiara-search&gt;<br/>drop into any page"]
-    element --> browser["🚀 Visitor's browser<br/>typo-proof · synonym-aware<br/>hierarchy-aware"]
+    A["📝 your docs folder"] -->|"kiara-index"| B["📦 search-index.json"]
+    B --> C["🌐 your static site<br/>&lt;kiara-search&gt;"]
+    C --> D["⚡ results in the<br/>visitor's browser"]
 ```
 
-Three steps, no framework, no backend:
-
-**1 · Index your docs** (build step):
-
-```bash
-npx kiara-index ./docs -o search-index.json \
-  --base-url /docs/ \
-  --field version:text
-```
-
-**2 · Drop the web component into any page:**
-
-```html
-<script type="module">
-  import "kiara-site-search/element";
-</script>
-
-<kiara-search src="/search-index.json" placeholder="Search the docs…">
-</kiara-search>
-```
-
-**3 · That's it.** The component fetches the bundle, builds the Kiara index
-in the visitor's browser, and renders debounced, keyboard-navigable results
-with query highlighting and **breadcrumb lineage**
-(`Payments Guide › Refunds`). Style it with CSS custom properties
-(`--kss-border`, `--kss-focus`, `--kss-hover`, …).
+**1. Install**
 
 ```bash
 npm i @kapoorlabs/kiara-site-search
 ```
 
-## The one diagram that explains the magic
-
-Indexing and querying run the **same** normalization pipeline — so no matter
-how a visitor phrases a query, both vocabularies speak the same language:
-
-```mermaid
-flowchart TB
-    subgraph pipeline["🔁 One pipeline — both sides"]
-        direction LR
-        raw["raw text"] --> stop["🚫 stop-words<br/>removed"]
-        stop --> stem["🌱 stemmed"]
-        stem --> syn["🔀 synonyms<br/>canonicalized"]
-    end
-    docs["📚 your docs"] --> raw
-    query["🔎 visitor's query"] --> raw
-    syn --> meet["🧠 Kiara index<br/><em>identical vocabulary → they always meet</em>"]
-```
-
-That's why *"exception handling"* finds a doc that only ever says *error*,
-and why *"seutp"* still resolves: terms the pipeline can't land in the index
-vocabulary get a one-edit, pipeline-mapped correction (*"seutp"* → *setup* →
-`instal`, *"configuraton"* → `configur`).
-
-The pipeline runs **only when building the search index** — your docs, and
-any OKF bundle written from them, stay exactly as humans wrote them.
-`--stopwords <file>` and `--synonyms <file>` *replace* the built-in Snowball
-list and WordNet-derived thesaurus; `--no-normalize` opts out entirely.
-
-## 🗺️ The knowledge graph inside
-
-The CLI doesn't flatten your docs into rows — it builds a graph, and that
-graph's hierarchy **is** the Kiara index tree that gets searched:
-
-```mermaid
-graph TD
-    root["root"] --> d1["document · payments.md"]
-    root --> d2["document · getting-started.md"]
-    d1 --> h1["heading · Payments Guide"]
-    h1 --> s1["section · Refunds"]
-    s1 --> p1["paragraph · We accept bank transfer…"]
-    d1 -.->|"links_to · Setup help"| d2
-```
-
-Each paragraph row carries its file / heading / section / paragraph term
-layers, so a query can match *"refunds"* in a heading and *"card"* in the
-paragraph beneath it. Relative Markdown links become `links_to` edges, and
-front matter becomes node attributes.
-
-## 📂 Open Knowledge Format (OKF) — in and out
-
-[**OKF v0.3**](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md)
-is an open spec for knowledge as **a folder of Markdown files with YAML
-front matter**: every file with a `type` is a *concept*, links between files
-are the graph, and a root `index.md` carries the bundle metadata. No
-database, no proprietary schema — `git diff` works on your knowledge.
-
-Kiara speaks it both ways:
-
-```mermaid
-flowchart LR
-    docs["📝 raw docs<br/>Markdown · HTML"] -->|"kiara-index ./docs --okf"| bundle
-    other["🤖 any OKF producer<br/>(agents, connectors)"] --> bundle
-    bundle["📂 OKF bundle<br/>knowledge/"] -->|"kiara-index ./knowledge"| search["🔍 browser search"]
-    bundle -->|"kiara-mcp ./knowledge"| mcp["🤖 MCP search tool"]
-    bundle -->|"official OKF viewer"| viz["🕸️ interactive graph"]
-```
-
-**Write** — turn any docs folder into a spec-valid bundle:
+**2. Index your docs** (add this to your build):
 
 ```bash
-npx kiara-index ./docs --okf knowledge --title "Acme docs"
+npx kiara-index ./docs -o public/search-index.json --base-url /docs/
 ```
 
-```text
-knowledge/
-├── index.md              ← okf_version: "0.3", title, listing
-├── overview.md           ← was docs/index.md (index.md is reserved in OKF)
-├── payments.md           ← front matter gains type, title, description
-└── guide/
-    ├── index.md          ← per-folder listing
-    └── setup.md          ← links rewritten to bundle paths
+**3. Add the search box** to any page:
+
+```html
+<script type="module">
+  import "@kapoorlabs/kiara-site-search/element";
+</script>
+
+<kiara-search src="/search-index.json" placeholder="Search the docs…"></kiara-search>
 ```
 
-Front matter is **only ever added to, never rewritten** (`type: Document`,
-`title`, `description`, `x-kiara-source` when a file moved), HTML pages are
-converted to Markdown, links are rewritten to the new paths, and nothing is
-stemmed or normalized — it stays a human-readable bundle. Re-running
-regenerates the folder but keeps the root `index.md` front matter you edited;
-Kiara refuses to overwrite any folder it didn't generate.
+**That's it.** Visitors get instant, keyboard-friendly results (↑ ↓ Enter
+Esc) with highlighted matches. Searches run on their device, so nothing they
+type leaves the page.
 
-**Read** — point either CLI at an OKF bundle and it's detected automatically:
+<details>
+<summary><b>Make it yours</b>: styling, result count, click handling</summary>
+
+```html
+<kiara-search src="/search-index.json" limit="8"></kiara-search>
+
+<style>
+  kiara-search {
+    --kss-border: #d0d7de;
+    --kss-focus: #0969da;
+    --kss-hover: #f6f8fa;
+    --kss-mark-bg: #fff8c5;
+    --kss-radius: 8px;
+  }
+</style>
+
+<script>
+  // Fires when a result is chosen, just before navigating — handy for analytics.
+  document.addEventListener("kiara-select", (e) => console.log(e.detail.url));
+</script>
+```
+
+Other variables: `--kss-bg`, `--kss-input-bg`, `--kss-muted`, `--kss-focus-ring`.
+</details>
+
+<details>
+<summary><b>Filter results</b>: by version, category or any front matter field</summary>
+
+Expose front-matter fields when indexing:
 
 ```bash
-npx kiara-index ./knowledge           # browser search over any OKF bundle
-npx kiara-mcp ./knowledge             # MCP search over any OKF bundle
+npx kiara-index ./docs -o public/search-index.json --field version:text --field category:text
 ```
 
-Every concept is indexed. MCP results surface each concept's `type`,
-`title` and `description`, any front-matter key can become a filter
-(`--field type:text`), and path fields such as `resource`,
-`sources[].resource` and `executor.resource` become graph links. Tested against all four sample
-bundles published in the OKF repo.
-
-**Visualize** — use the official OKF viewer, which works on Kiara's output
-unchanged:
-
-```bash
-git clone https://github.com/open-knowledge-format/open-knowledge-format
-cd open-knowledge-format && pip install -e .
-python -m reference_agent visualize --bundle /path/to/knowledge
-```
-
-From JS:
+Then filter from JavaScript:
 
 ```ts
-import { loadKnowledgeSource, readOkfBundle, writeOkfBundle } from "@kapoorlabs/kiara-site-search";
+import { createSiteSearch } from "@kapoorlabs/kiara-site-search";
 
-const source = await loadKnowledgeSource("./docs");   // docs dir or OKF bundle
-await writeOkfBundle(source.documents, "knowledge", { title: "Acme docs" });
-const bundle = await readOkfBundle("knowledge");      // { meta, concepts, warnings }
+const search = createSiteSearch(await (await fetch("/search-index.json")).json());
+const { results } = await search.search("refund", { filters: { version: "v2" }, limit: 5 });
+// results[i] → { title, url, breadcrumb: ["Payments Guide", "Refunds"], text, score }
 ```
+</details>
 
-## 🤖 Give your agent search (MCP)
+---
 
-`kiara-mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io)
-server: any MCP client — Claude Desktop, an orchestrator agent, your own
-tooling — can search your docs as a tool. Point it at a docs directory or an
-OKF bundle:
+## 🤖 Let your AI agent search your docs
 
-```bash
-kiara-mcp ./docs                       # raw Markdown / HTML docs
-kiara-mcp ./knowledge                  # an OKF bundle (auto-detected)
-kiara-mcp ./docs --okf-out knowledge   # also write the docs as an OKF bundle
-```
+Give Claude, Copilot or your own agent **a search tool over your docs**, so
+it answers from your real documentation instead of guessing.
 
-```mermaid
-sequenceDiagram
-    participant A as 🤖 Agent (any MCP client)
-    participant K as kiara-mcp
-    A->>K: search { query: "how do refunds work?" }
-    K-->>A: filename · paragraphMatch · fileContent
-    A->>K: get_document { path: "payments.md" }
-    K-->>A: full text — sibling-doc links included
-```
-
-The `search` tool returns the **matched paragraphs best-first plus the whole
-file content**, so the LLM gets the precise hit *and* the context to follow
-links to other docs — without re-reading anything. Three tools over stdio:
-
-| Tool | Input | Returns |
-| --- | --- | --- |
-| `search` | `{ query, limit? }` | Top files: `filename`, `title`, `type`, `description`, `paragraphMatch` (best first), `fileContent` |
-| `list_documents` | `{}` | Every indexed document: path, title, type, description, paragraph texts |
-| `get_document` | `{ path }` | Full text of one document |
-
-Wire it into an MCP client config, e.g. Claude Desktop:
+Add this to your MCP client config (Claude Desktop shown; VS Code and other
+clients use the same command):
 
 ```json
 {
   "mcpServers": {
-    "kiara": {
+    "my-docs": {
       "command": "npx",
       "args": ["-y", "-p", "@kapoorlabs/kiara-site-search", "kiara-mcp", "/path/to/docs"]
     }
@@ -244,150 +146,168 @@ Wire it into an MCP client config, e.g. Claude Desktop:
 }
 ```
 
-The full flag set (`--stopwords`, `--synonyms`, `--graph-depth`,
-`--base-url`, `--field`, `--okf-out`, `--max-file-chars`, `--row-pool`)
-mirrors `kiara-index` — run `kiara-mcp --help`. The server API is importable
-too (`import { createKiaraMcpServer } from "kiara-site-search/mcp"`) for
-embedding into custom MCP hosts.
+Restart the client and ask *"how do refunds work?"*. The agent calls
+`search` and gets the best-matching files with **the exact paragraphs that
+matched and the full file**, so it can quote precisely and follow links to
+related docs:
 
-## Programmatic API
-
-```ts
-import { createSiteSearch } from "kiara-site-search";
-
-const search = createSiteSearch(bundle);        // bundle = fetched JSON
-const { results, correctedKeywords, latencyMs } =
-  await search.search("paymnt terms", {         // typo corrected → "payment"
-    filters: { category: "billing" },           // structured EQUAL filters
-    limit: 8,
-  });
+```json
+{
+  "filename": "payments.md",
+  "title": "Payments Guide",
+  "paragraphMatch": ["Pay with a credit card or bank transfer. Payments fail when the card is expired."],
+  "fileContent": "# Payments Guide\n\nPay with a credit card or bank transfer…"
+}
 ```
 
-Every result carries `title`, `url`, `breadcrumb`
-(e.g. `["Payments Guide", "Refunds"]`), `path`, `text` and a `score`.
-Invalid filters come back as `result.error` (a Kiara validation error)
-instead of throwing — safe to call from UI code.
+| Tool | What the agent uses it for |
+| --- | --- |
+| `search` | Find the top 5 files for a question (typo- and synonym-tolerant) |
+| `list_documents` | See everything that's available |
+| `get_document` | Read one file in full |
 
-Graph and pipeline APIs are exported too: `buildGraph(docs, opts)`,
-`bundleFromGraph(graph, opts)`, `normalizeText()`, `normalizeQuery()`, plus
-the OKF layer above (`readOkfBundle`, `writeOkfBundle`, `detectOkfBundle`,
-`loadKnowledgeSource`).
+Everything runs locally: your docs never leave your machine.
 
-## How a query becomes an answer
+---
 
-```mermaid
-sequenceDiagram
-    participant V as 🧑 Visitor
-    participant E as kiara-search element
-    participant K as Kiara engine (on-device)
-    V->>E: types "paymnt refund"
-    E->>K: normalize → correct → layered match
-    K->>K: 4 hierarchy layers · filter-first AND · embedder re-rank
-    K-->>E: ranked results + breadcrumbs (p95 under 10 ms at 1000 paragraphs)
-    E-->>V: highlighted snippets, keyboard-navigable
+## 📂 Own your knowledge: Open Knowledge Format
+
+[**Open Knowledge Format (OKF)**](https://github.com/open-knowledge-format/open-knowledge-format)
+is an open standard for knowledge bases: **a folder of Markdown files with a
+little front matter.** Humans can read it, `git` can diff it, and AI agents
+and tools can share it.
+
+**Turn your docs into an OKF bundle:**
+
+```bash
+npx kiara-index ./docs --okf knowledge --title "Acme docs"
 ```
 
-1. **Index time** (Node): docs are parsed into a knowledge graph (recursive
-   heading tree, front matter as node attributes, relative links as
-   `links_to` edges) whose nodes store **raw tokens**; projecting the graph
-   onto the bundle runs every node's terms through the normalization
-   pipeline.
-2. **Query time** (browser): the query is normalized through the same
-   pipeline, then Kiara's keyword engine runs a typo-tolerant, one-edit-away
-   match per hierarchy layer, merged with layer weights; structured filter
-   conditions AND into every layer — the *filter-first* pattern.
-3. **Re-rank**: a tiny built-in hashing embedder re-orders the keyword
-   stage's candidates by cosine similarity, so paraphrase-y queries still
-   surface the right section — on-device, in microseconds, with zero external
-   calls.
+```text
+knowledge/
+├── index.md          ← table of contents for the whole bundle
+├── payments.md       ← your doc, plus a title, type and description
+└── guide/
+    ├── index.md
+    └── setup.md      ← links still work
+```
 
-Swap in any custom embedder via `createSiteSearch(bundle, { embed })`, or
-pass `{ embed: null }` for pure keyword ordering.
+Your text is untouched: kiara only *adds* a few front-matter lines, converts
+HTML pages to Markdown, and keeps every link working.
 
-## How it compares
+**Search any OKF bundle**, whether yours or one produced by another tool or
+agent:
+
+```bash
+npx kiara-index ./knowledge     # search box for your site
+npx kiara-mcp ./knowledge       # search tool for your agent
+```
+
+**See your knowledge as a graph** with the official OKF viewer:
+
+```bash
+git clone https://github.com/open-knowledge-format/open-knowledge-format
+cd open-knowledge-format && pip install -e .
+python -m reference_agent visualize --bundle /path/to/knowledge
+```
+
+---
+
+## Teach it your vocabulary
+
+kiara ships with a built-in English thesaurus (error ≈ exception ≈ failure ≈
+fault, …). To use your team's own terms, supply a synonyms file. It
+**replaces** the built-in list:
+
+```text
+# synonyms.txt — first word is the canonical term
+deploy, release, ship, rollout
+k8s, kubernetes, cluster
+```
+
+```bash
+npx kiara-index ./docs --synonyms synonyms.txt
+npx kiara-mcp ./docs --synonyms synonyms.txt
+```
+
+---
+
+## Why kiara
 
 | | kiara | Lunr / MiniSearch | Fuse.js | Pagefind | Hosted (Algolia…) |
 | --- | :-: | :-: | :-: | :-: | :-: |
-| Zero backend | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Typos forgiven | ✅ one-edit per layer | partial | fuzzy (no layers) | ✅ | ✅ |
-| Synonym-aware | ✅ built-in thesaurus | DIY | ❌ | partial | ✅ |
-| Knowledge graph (hierarchy + links) | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Open Knowledge Format in/out | ✅ | ❌ | ❌ | ❌ | ❌ |
-| MCP server for AI agents | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Private by construction | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Structured filters | ✅ filter-first | DIY | ❌ | partial | ✅ |
+| No backend, no account | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Forgives typos | ✅ | partial | ✅ | ✅ | ✅ |
+| Understands synonyms out of the box | ✅ | ❌ | ❌ | ❌ | ✅ (configured) |
+| Jumps to the exact section | ✅ | ❌ | ❌ | partial | ✅ |
+| Search tool for AI agents (MCP) | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Open Knowledge Format in and out | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Visitors' searches stay private | ✅ | ✅ | ✅ | ✅ | ❌ |
 
-## Measured characteristics
+**Fast:** under 10 ms per search across 1,000 paragraphs, measured in the
+visitor's browser.
 
-*v0.2 eval — 200-doc corpus + 1000-paragraph latency set:*
+**Great for:** docs sites, handbooks, internal wikis, blogs, and agent
+knowledge bases. Use it anywhere you ship files and want search that just
+works.
 
-| Metric | Result |
-|---|---|
-| Synonym-query hit-rate@5 | target ≥ 70% — **met** (v0.1: ~0%) |
-| Typo-query hit-rate@5 | target ≥ 90% — **met** on both corpora |
-| Plain-query recall@5 | within ±2 pp of the v0.1 baseline |
-| p95 query latency (1000 paragraphs) | < 10 ms (measured well under) |
-| Bundle size vs v0.1 | ~3.1× JSON (0.42 KB/paragraph) — see note |
+**Not for:** huge corpora that need deep semantic ("meaning") search. For
+that, pair it with [kiara-rag](https://github.com/kapoorlabs/kiara-rag).
 
-The size target in the original plan (≤ 1.25×) assumed the layered term
-fields would dedupe away; that was ruled out after verifying Kiara's
-match-combination semantics, so the v2 bundle honestly carries v1 plus a
-layered term index — the bytes that buy typo and synonym forgiveness. JSON
-term repetition compresses well over the wire, and `--graph-depth
-section|heading` caps detail for large corpora.
+---
 
-**Honest positioning:** this is *lexical* search — the synonym layer is a
-curated seed thesaurus (extensible via `--synonyms`), not embeddings. For
-true semantic recall, compose with [kiara-rag](https://github.com/kapoorlabs/kiara-rag).
+<details>
+<summary><b>CLI reference</b></summary>
 
-**Great fit:** docs sites, handbooks, blogs, agent tool catalogs — anywhere
-you ship static files, want private-by-construction search, and care about
-exact, typo-tolerant, filterable matches more than deep semantic recall.
+```text
+kiara-index <docs-or-okf-dir> [options]   build a search index for your site
+kiara-mcp   <docs-or-okf-dir> [options]   run a local MCP search server
+```
 
-**Not a fit:** large corpora needing true semantic search (use a hosted
-embedding service or kiara-rag), or server-rendered apps that already run a
-database.
+| Option | `kiara-index` | `kiara-mcp` | What it does |
+| --- | :-: | :-: | --- |
+| `-o, --out <file>` | ✅ | | Where to write the index (default `search-index.json`) |
+| `--base-url <prefix>` | ✅ | ✅ | URL prefix for result links, e.g. `/docs/` |
+| `--field name:type` | ✅ | ✅ | Make a front-matter field filterable (`text`, `number`, `boolean`) |
+| `--okf [dir]` | ✅ | | Also write your docs as an OKF bundle (default dir `knowledge`) |
+| `--okf-out <dir>` | | ✅ | Same, for the MCP server |
+| `--title <text>` | ✅ | | Title of the OKF bundle |
+| `--synonyms <file>` | ✅ | ✅ | Use your own synonym groups |
+| `--stopwords <file>` | ✅ | ✅ | Use your own list of ignored words |
+| `--no-normalize` | ✅ | ✅ | Exact-word matching only (no synonyms or word stemming) |
+| `--graph-depth section` | ✅ | ✅ | Smaller index: match sections instead of paragraphs |
+| `--max-file-chars <n>` | | ✅ | Cap how much file text is sent to the agent |
 
-## Migrating
+Run either command with `--help` for details.
+</details>
 
-**From 0.2 / 0.3 (`*.okf.json`)** — the home-grown JSON graph format is
-gone; OKF now means the open [OKF v0.3](https://github.com/open-knowledge-format/open-knowledge-format)
-folder format. Delete old `knowledge-graph.okf.json` files and point the
-tools at your docs (or at a bundle written with `--okf <dir>`). `--okf` now
-takes a **directory** and is opt-in; `kiara-mcp` writes nothing to disk unless
-you pass `--okf-out <dir>`. `readOkf` / `validateOkf` / `bundleFromOkf`
-became `readOkfBundle` / `validateGraph` / `bundleFromGraph`.
+<details>
+<summary><b>Upgrading from an earlier version</b></summary>
 
-**From 0.1:**
+- **0.4:** `*.okf.json` files are no longer supported. OKF now means the open
+  folder format above. Point the tools at your docs folder (or an OKF bundle)
+  instead. `--okf` now takes a folder and is opt-in, and `kiara-mcp` writes
+  nothing to disk unless you pass `--okf-out`.
+- **0.2:** rebuild your index. An older `<kiara-search>` element reports a
+  version-mismatch error instead of returning wrong results.
 
-| What | v0.1 | v0.2+ |
-|---|---|---|
-| CLI | `kiara-index <dir> -o out.json` | unchanged; new `--okf`, `--stopwords`, `--synonyms`, `--graph-depth`, `--no-normalize` |
-| Bundle rows | raw text terms | pipeline-normalized terms (+ `meta` marker; opt out with `--no-normalize`) |
-| `<kiara-search>` | results + `<mark>` | unchanged contract + `breadcrumb` line |
-| JS API | `indexDocuments`, `createSiteSearch` | unchanged signatures + graph, OKF and pipeline exports |
+Full details are in the [CHANGELOG](./CHANGELOG.md).
+</details>
 
-A v0.1 element served a v2 bundle fails loudly with a version-mismatch error
-rather than silently mis-searching — refresh the element.
-
-## Development
+## Contributing
 
 ```bash
 npm install
-npm test          # vitest (unit + eval harness)
-npm run typecheck
-npm run build     # tsc -> dist/
-npm run demo      # build + index demo/docs + vite build + serve on :4173
+npm test           # unit tests + retrieval-quality eval
+npm run demo       # index demo/docs and serve the demo site on :4173
+npm run mcp:demo   # try the MCP tools against a sample folder
 ```
 
-See [PLAN.md](./PLAN.md) for the roadmap,
-[PIPELINE-PLAN.md](./PIPELINE-PLAN.md) for the knowledge-graph pipeline design,
-and [EVALUATION.md](./EVALUATION.md) in the sibling
-[kiara-rag](https://github.com/kapoorlabs/kiara-rag) repo for the measured
-retrieval-quality methodology this toolkit inherits.
+Design notes live in [PIPELINE-PLAN.md](./PIPELINE-PLAN.md) and the roadmap in
+[PLAN.md](./PLAN.md). PRs welcome.
 
 ## License
 
-MIT — see [LICENSE](./LICENSE). The bundled stop list is the Snowball
-English stop list (BSD); the seed thesaurus is distilled from WordNet 3.1
-(WordNet license, attribution preserved here).
+MIT — see [LICENSE](./LICENSE). The built-in stop-word list is the Snowball
+English list (BSD), and the thesaurus is distilled from WordNet 3.1
+(Princeton WordNet license).
