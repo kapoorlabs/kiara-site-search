@@ -5,3 +5,4 @@ demo/public/knowledge-graph.okf.json
 demo/public/search-index.json
 dist/
 node_modules/
+knowledge-graph.okf.json

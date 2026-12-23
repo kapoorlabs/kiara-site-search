@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+- **README redesigned**: developer-first docs with copy-paste quick start,
+  pipeline / OKF-graph / MCP / query-flow diagrams, a comparison table and a
+  sharpened value pitch.
+
 ### Fixed
 - **`kiara-mcp` `--max-file-chars`** now bounds the `fileContent` returned to
   the LLM (search results and `get_document`), not just what gets indexed.
