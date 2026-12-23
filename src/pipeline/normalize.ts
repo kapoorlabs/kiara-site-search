@@ -130,6 +130,21 @@ export function buildFileTerms(
   return normalizeTokens([...splitPathTokens(path), ...tokenize(title)], stopwords, synonyms);
 }
 
+/**
+ * Raw variant of `buildFileTerms` for pipeline-free OKF graphs: path and
+ * title tokens, lowercased and deduped — no stop-word removal, no stemming,
+ * no synonyms (numbers still excluded, matching `normalizeTextRaw`). The
+ * normalization pipeline applies later, when the OKF is projected onto a
+ * search index.
+ */
+export function buildFileTermsRaw(path: string, title: string): string[] {
+  return dedupe(
+    [...splitPathTokens(path), ...tokenize(title)]
+      .map((token) => token.toLowerCase())
+      .filter((token) => !PURE_NUMBER.test(token)),
+  );
+}
+
 /** Serializable pipeline description embedded in the bundle's `meta`. */
 export interface PipelineMeta {
   readonly pipeline: string;

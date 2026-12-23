@@ -112,15 +112,15 @@ describe("buildGraph", () => {
     expect(graph.generator).toBe(GRAPH_GENERATOR);
   });
 
-  it("normalizes node terms through the pipeline", () => {
+  it("stores raw tokens in node terms (the pipeline applies at projection)", () => {
     const graph = build();
     const paragraph = graph.nodes.find(
       (node) => node.type === "paragraph" && node.text.startsWith("Invoices"),
     ) as { terms: string[] };
-    expect(paragraph.terms).toContain("invoic");
-    expect(paragraph.terms).toContain("dai"); // days → dai
-    expect(paragraph.terms).not.toContain("the");
-    expect(paragraph.terms).not.toContain("30");
+    expect(paragraph.terms).toContain("invoices"); // unstemmed
+    expect(paragraph.terms).toContain("days");
+    expect(paragraph.terms).not.toContain("invoic");
+    expect(paragraph.terms).not.toContain("30"); // numbers still excluded
   });
 
   it("derives file terms from the path and title", () => {
@@ -132,8 +132,10 @@ describe("buildGraph", () => {
       title?: string;
       url?: string;
     };
-    expect(document.terms).toContain("payment");
-    expect(document.terms).toContain("guid");
+    expect(document.terms).toContain("payments"); // raw, unstemmed
+    expect(document.terms).toContain("guides");
+    expect(document.terms).not.toContain("payment");
+    expect(document.terms).not.toContain("guid");
     expect(document.title).toBe("Payments Guide");
     expect(document.url).toBe("/docs/guides/payments");
   });
@@ -166,15 +168,6 @@ describe("buildGraph", () => {
     expect(sections.length).toBeGreaterThan(0);
     const leaf = sections.find((node) => (node as { text?: string }).text?.includes("Net terms"));
     expect((leaf as { text?: string }).text).toContain("Net terms");
-  });
-
-  it("skips the pipeline with normalize: false", () => {
-    const graph = build({ normalize: false });
-    const paragraph = graph.nodes.find(
-      (node) => node.type === "paragraph" && String(node.text).startsWith("Invoices"),
-    ) as { terms: string[] };
-    expect(paragraph.terms).toContain("invoices"); // raw, unstemmed
-    expect(paragraph.terms).not.toContain("dai");
   });
 });
 

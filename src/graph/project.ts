@@ -2,11 +2,16 @@
  * Bundle projection (plan §7, D4): OKF graph → search-index.json.
  * Reads ONLY the graph — one row per hierarchy leaf (paragraph, or section
  * on depth-capped graphs); the layer fields re-create the document tree
- * inside kiara's internal index.
+ * inside kiara's internal index. Since the OKF v1.1 terms contract the
+ * normalization pipeline lives HERE: node terms are raw tokens, normalized
+ * per node at projection time, driven by the bundle meta.
  */
 import type { FieldSpec, SearchRowV2, SiteSearchBundleV2 } from "../types.js";
-import type { PipelineMeta } from "../pipeline/normalize.js";
+import { normalizeText, readPipelineMeta, type PipelineMeta } from "../pipeline/normalize.js";
 import type { OkfGraph, OkfNode } from "./model.js";
+
+/** Graphs from these generators carry pre-normalized terms (pre-1.1 contract). */
+const LEGACY_GENERATOR = /^kiara-site-search\/0\.[0-2]\./;
 
 export interface ProjectOptions {
   /** Custom filterable front-matter fields (as declared to the CLI). */
@@ -22,6 +27,14 @@ export function bundleFromOkf(
   graph: OkfGraph,
   options: ProjectOptions = {},
 ): SiteSearchBundleV2 {
+  if (LEGACY_GENERATOR.test(graph.generator)) {
+    throw new Error(
+      `Unsupported OKF graph: generator "${graph.generator}" predates the v1.1 terms contract ` +
+        "(node terms used to be pipeline-normalized; since 0.3 they are raw tokens). " +
+        "Re-run kiara-index to regenerate the OKF and the search bundle.",
+    );
+  }
+
   const nodes = new Map<string, OkfNode>();
   for (const node of graph.nodes) nodes.set(node.id, node);
 
@@ -37,6 +50,19 @@ export function bundleFromOkf(
   const leaves = graph.nodes.filter(
     (node) => node.type !== "root" && !hasChildren(node.id),
   );
+
+  // Projection-time pipeline: OKF node terms are raw tokens, so the
+  // normalization pipeline (stop-words → stem → synonyms) applies HERE,
+  // per node, driven by the bundle meta. Without meta the built-in default
+  // lexicons apply; raw meta uses the stored terms verbatim.
+  const pipeline = options.meta ? readPipelineMeta(options.meta) : null;
+  const termsOf = (rawTerms: readonly string[]): string[] => {
+    if (pipeline?.mode === "raw") return [...rawTerms];
+    return normalizeText(
+      rawTerms.join(" "),
+      pipeline ? { stopwords: pipeline.stopwords, synonyms: pipeline.synonyms } : {},
+    ).terms;
+  };
 
   const rows: SearchRowV2[] = [];
   for (const leaf of leaves) {
@@ -64,16 +90,16 @@ export function bundleFromOkf(
         : leaf.type === "heading"
           ? leaf.text
           : "";
-    const ownTerms = leaf.type === "paragraph" || leaf.type === "section" ? leaf.terms : [];
+    const ownTerms = leaf.type === "paragraph" || leaf.type === "section" ? termsOf(leaf.terms) : [];
     if (!text.trim() && ownTerms.length === 0) continue;
 
     const row: SearchRowV2 = {
       url: anchor ? `${base}#${anchor}` : base,
       title: document.title ?? document.path,
       path: document.path,
-      fileTerms: document.terms.join(" "),
-      headingTerms: headings.map((heading) => heading.terms.join(" ")).join(" ").trim(),
-      sectionTerms: (section && section.type === "section" ? section.terms : []).join(" "),
+      fileTerms: termsOf(document.terms).join(" "),
+      headingTerms: headings.map((heading) => termsOf(heading.terms).join(" ")).join(" ").trim(),
+      sectionTerms: termsOf(section && section.type === "section" ? section.terms : []).join(" "),
       paragraphTerms: ownTerms.join(" "),
       text,
       crumbs: [

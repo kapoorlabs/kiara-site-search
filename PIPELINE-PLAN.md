@@ -55,26 +55,26 @@ flowchart LR
 
 ---
 
-## 4. OKF — Open Knowledge Format (spec v1.0)
+## 4. OKF — Open Knowledge Format (spec v1.1)
 
 Single UTF-8 JSON file (convention: `knowledge-graph.okf.json`).
 
 ```jsonc
 {
-  "okf": "1.0",
-  "generator": "kiara-site-search/0.2.0",
+  "okf": "1.1",
+  "generator": "kiara-site-search/0.3.0",
   "created": "2026-12-22T20:00:00.000Z",
   "root": "n1",
   "nodes": [
     { "id": "n1", "type": "root", "label": "docs" },
     { "id": "n2", "type": "document", "path": "guides/payments.md", "title": "Payments Guide",
-      "url": "/docs/guides/payments.html", "terms": ["guide", "payment"],
+      "url": "/docs/guides/payments.html", "terms": ["guides", "payments", "guide"],
       "attrs": { "description": "..." } },
     { "id": "n3", "type": "heading", "level": 2, "text": "Payment Terms", "anchor": "payment-terms",
-      "terms": ["payment", "term"] },
-    { "id": "n4", "type": "section", "headingId": "n3", "terms": ["payment", "term", "net", "due"] },
+      "terms": ["payment", "terms"] },
+    { "id": "n4", "type": "section", "headingId": "n3", "terms": ["net", "terms", "are", "due"] },
     { "id": "n5", "type": "paragraph", "text": "Invoices are due within 30 days.",
-      "terms": ["invoice", "due", "within", "day"] }
+      "terms": ["invoices", "are", "due", "within", "days"] }
   ],
   "edges": [
     { "from": "n1", "to": "n2", "type": "contains" },
@@ -105,10 +105,10 @@ Every content node's value **is a list of term strings**; `paragraph` is always 
 | type | required fields | value (list of strings) | notes |
 |---|---|---|---|
 | `root` | `id`, `type`, `label` | — | exactly one; label = index dir name |
-| `document` | `id`, `type`, `path` | `terms` = file terms (filename + title, normalized) | `path` is corpus-relative POSIX; optional `title`, `url`, `attrs` (front-matter; values `string \| number \| boolean \| string[]` — arrays stored as data, not filterable in v1) |
-| `heading` | `id`, `type`, `level` (2–6), `text` | `terms` = normalized heading text | optional `anchor` (unique per document, slug + `-2`… on collision); H1 is the document title, not a heading node |
-| `section` | `id`, `type`, `headingId` | `terms` = normalized section text | span of content under one heading |
-| `paragraph` | `id`, `type`, `text` | `terms` = normalized paragraph terms | **terminal node**; original text kept verbatim (for snippets) |
+| `document` | `id`, `type`, `path` | `terms` = file terms (filename + title, raw tokens) | `path` is corpus-relative POSIX; optional `title`, `url`, `attrs` (front-matter; values `string \| number \| boolean \| string[]` — arrays stored as data, not filterable in v1) |
+| `heading` | `id`, `type`, `level` (2–6), `text` | `terms` = raw heading tokens | optional `anchor` (unique per document, slug + `-2`… on collision); H1 is the document title, not a heading node |
+| `section` | `id`, `type`, `headingId` | `terms` = raw section tokens | span of content under one heading |
+| `paragraph` | `id`, `type`, `text` | `terms` = raw paragraph tokens | **terminal node**; original text kept verbatim (for snippets) |
 
 ### Edge types
 
@@ -125,11 +125,13 @@ unique `id`s · edges reference existing nodes · exactly one `root` · `contain
 
 **Versioning policy:** OKF follows semver — `1.0` → `1.x` changes are additive (new optional fields); major bumps may break. `readOkf()` rejects unsupported major versions with a clear error. `readOkf()`/`validateOkf()` are **exported standalone**, so third-party tools can consume and validate OKF without importing any search code — the format is the reusable artifact, not just an internal intermediate.
 
+**Purity rule (since v1.1):** OKF files are human-readable artifacts — node `terms` hold **raw tokens** (plain lowercased words from the text, numbers excluded), never pipeline output. The normalization pipeline (§5) never runs during graph building; it applies when the graph is **projected onto a search index** (`bundleFromOkf`), driven by the bundle meta. This keeps OKF files stable, lexicon-independent and reusable outside search.
+
 ---
 
-## 5. Normalization pipeline (shared by indexing and querying)
+## 5. Normalization pipeline (applied at projection and querying)
 
-Pure, dependency-free, deterministic — one implementation used on both sides so index and query vocabularies meet.
+Pure, dependency-free, deterministic — one implementation used on both sides so index and query vocabularies meet. Since v0.3 "indexing" means **projecting the OKF graph onto the bundle**: the graph stores raw tokens (§4 purity rule), and this pipeline normalizes each node's terms at projection time — not during graph building.
 
 ### 5.1 Layer 1 — stop-word removal
 
@@ -210,7 +212,7 @@ flowchart TB
 
 | field | source | Kiara field config |
 |---|---|---|
-| `fileTerms` | filename (+ title) normalized | `textField(..., { caseInsensitive: true, oneEditAway: true })` |
+| `fileTerms` | filename (+ title) — raw in the OKF, normalized at projection | `textField(..., { caseInsensitive: true, oneEditAway: true })` |
 | `headingTerms` | ancestor headings' terms, joined | same |
 | `sectionTerms` | section terms | same |
 | `paragraphTerms` | paragraph's own terms | same |

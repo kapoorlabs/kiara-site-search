@@ -23,6 +23,7 @@ Options:
       --synonyms <file>   Synonym file (canonical, synonym, … per line) — replaces the built-in seed
       --graph-depth <d>   Deepest graph node: paragraph | section (default: paragraph)
       --no-normalize      Index raw tokens: skip stop-word removal, stemming and synonyms
+                          (applies when the OKF is projected onto the search index)
       --field name:type   Extra structured field from front matter; type is
                           text | number | boolean (repeatable)
   -h, --help              Show this help
@@ -127,13 +128,12 @@ const synonymGroups = options.synonymsFile
   : DEFAULT_SYNONYM_GROUPS;
 
 const documents = await loadSiteDocuments(options.dir);
+// Graphs are pipeline-free (OKF v1.1): terms hold raw tokens. The lexicon
+// flags configure the projection (OKF → bundle), not the graph builder.
 const graph = buildGraph(documents, {
   baseUrl: options.baseUrl,
   rootLabel: basename(options.dir) || "docs",
   fields: options.fields,
-  stopwordList,
-  synonymGroups,
-  normalize: options.normalize,
   graphDepth: options.graphDepth,
   generator: GRAPH_GENERATOR,
 });

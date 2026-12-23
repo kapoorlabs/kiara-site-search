@@ -9,18 +9,12 @@ import { htmlTitle, htmlToText } from "../html.js";
 import { parseFrontMatter } from "../markdown.js";
 import { humanizeBasename, toUrl, type IndexDocument } from "../indexer.js";
 import type { FieldSpec } from "../types.js";
-import {
-  normalizeText,
-  normalizeTextRaw,
-  buildFileTerms,
-  type NormalizeOptions,
-} from "../pipeline/normalize.js";
+import { normalizeTextRaw, buildFileTermsRaw } from "../pipeline/normalize.js";
 import { OkfBuilder } from "./okf.js";
-import { buildSynonymMap } from "../pipeline/synonyms.js";
 import { parseMarkdownTree, type HeadingTreeNode, type MarkdownBlock } from "./markdown-tree.js";
 import type { OkfGraph } from "./model.js";
 
-export const GRAPH_GENERATOR = "kiara-site-search/0.2.0";
+export const GRAPH_GENERATOR = "kiara-site-search/0.3.0";
 
 export type GraphDepth = "paragraph" | "section";
 
@@ -31,12 +25,6 @@ export interface GraphBuildOptions {
   readonly rootLabel?: string;
   /** Extra structured fields collected from front matter (coerces attrs). */
   readonly fields?: readonly FieldSpec[];
-  /** Stop-word list override (default: built-in Snowball list). */
-  readonly stopwordList?: readonly string[];
-  /** Synonym-group override (default: built-in WordNet-derived seed). */
-  readonly synonymGroups?: readonly (readonly string[])[];
-  /** Run the normalization pipeline (default true; false = raw tokens). */
-  readonly normalize?: boolean;
   /** Deepest content node kept in the graph (default "paragraph"). */
   readonly graphDepth?: GraphDepth;
   /** Generator stamp (default: this package's name/version). */
@@ -55,14 +43,11 @@ export function buildGraph(
   documents: readonly IndexDocument[],
   options: GraphBuildOptions = {},
 ): OkfGraph {
-  const normalize = options.normalize !== false;
   const depth = options.graphDepth ?? "paragraph";
-  const normOpts: NormalizeOptions = {
-    stopwords: options.stopwordList ? new Set(options.stopwordList) : undefined,
-    synonyms: options.synonymGroups ? buildSynonymMap(options.synonymGroups) : undefined,
-  };
-  const termsOf = (raw: string) =>
-    normalize ? normalizeText(raw, normOpts).terms : normalizeTextRaw(raw).terms;
+  // Graphs are pipeline-free: node terms hold raw tokens. The normalization
+  // pipeline applies at projection time (bundleFromOkf), driven by the
+  // bundle meta — OKF files stay human-readable and lexicon-independent.
+  const termsOf = (raw: string) => normalizeTextRaw(raw).terms;
 
   const builder = new OkfBuilder();
   const root = builder.addRoot(options.rootLabel ?? "docs");
@@ -82,7 +67,7 @@ export function buildGraph(
 
     const docId = builder.addDocument({
       path: document.path,
-      terms: buildFileTerms(document.path, parsed.title, normOpts),
+      terms: buildFileTermsRaw(document.path, parsed.title),
       ...(parsed.title ? { title: parsed.title } : {}),
       ...(url ? { url } : {}),
       ...(Object.keys(parsed.attrs).length > 0 ? { attrs: parsed.attrs } : {}),

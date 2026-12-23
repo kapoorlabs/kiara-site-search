@@ -4,9 +4,10 @@
 synonym-forgiving search, with no backend.**
 
 Index your Markdown or HTML once: the CLI builds an **OKF knowledge graph**
-(open JSON, reusable outside search), normalizes every term through an
-English pipeline (stop-word removal → stemming → synonym canonicalization),
-and ships a static JSON bundle. Visitors get typo-tolerant, synonym-aware,
+(open, human-readable JSON — node terms are stored as plain raw tokens),
+projects it through an English normalization pipeline (stop-word removal →
+stemming → synonym canonicalization) onto the search index, and ships a
+static JSON bundle. Visitors get typo-tolerant, synonym-aware,
 hierarchy-aware search with structured filters — all executed in their
 browser. No search server, no API keys, no tracking, no network calls at
 query time.
@@ -51,7 +52,9 @@ Style it with CSS custom properties (`--kss-border`, `--kss-focus`,
 
 ## The normalization pipeline
 
-Indexing and querying run the **same** pipeline, so both vocabularies meet:
+Indexing and querying run the **same** pipeline, so both vocabularies meet.
+The pipeline applies when the OKF graph is **projected onto the search
+index** — the OKF file itself keeps raw, human-readable tokens:
 
 1. **Stop-word removal** — the Snowball English stop list ships built-in; a
    user who passes no flags gets the full pipeline. `--stopwords file`
@@ -70,7 +73,7 @@ correction — so typos of canonicalized or heavily stemmed words (*"seutp"* →
 hierarchy layer is a one-edit-away list of words, giving typo forgiveness at
 file, heading, section and paragraph level.
 
-`--no-normalize` opts out entirely (v0.1 raw-token behavior).
+`--no-normalize` opts out entirely (raw-token indexing, v0.1 behavior).
 
 ## The OKF knowledge graph
 
@@ -114,8 +117,9 @@ Graph and pipeline APIs are exported too: `buildGraph(docs, opts)`,
 
 1. **Index time** (Node): docs are parsed into a knowledge graph (recursive
    heading tree, front matter as node attributes, relative links as
-   `links_to` edges), every node's terms go through the normalization
-   pipeline, and the graph is projected into the bundle.
+   `links_to` edges) whose nodes store **raw tokens**; projecting the graph
+   onto the bundle runs every node's terms through the normalization
+   pipeline.
 2. **Query time** (browser): the query is normalized through the same
    pipeline, then Kiara's keyword engine runs a typo-tolerant, one-edit-away
    match per hierarchy layer, merged with layer weights; structured filter
@@ -153,7 +157,7 @@ true semantic recall, compose with [kiara-rag](https://github.com/kapoorlabs/kia
 | What | v0.1 | v0.2 |
 |---|---|---|
 | CLI | `kiara-index <dir> -o out.json` | unchanged; new `--okf`, `--stopwords`, `--synonyms`, `--graph-depth`, `--no-normalize` |
-| Bundle rows | raw text terms | pipeline-normalized terms (+ `meta` marker; opt out with `--no-normalize`) |
+| Bundle rows | raw text terms | pipeline-normalized terms (+ `meta` marker; opt out with `--no-normalize`); the OKF graph keeps raw terms (spec v1.1) |
 | `<kiara-search>` | results + `<mark>` | unchanged contract + `breadcrumb` line |
 | JS API | `indexDocuments`, `createSiteSearch` | unchanged signatures + `buildGraph`, `readOkf`, `validateOkf`, `normalizeText`, `normalizeQuery` |
 

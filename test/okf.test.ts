@@ -49,7 +49,7 @@ describe("OkfBuilder", () => {
 
   it("emits the OKF version and generator", () => {
     const graph = sampleGraph();
-    expect(graph.okf).toBe("1.0");
+    expect(graph.okf).toBe("1.1");
     expect(graph.generator).toBe("kiara-site-search/test");
   });
 
