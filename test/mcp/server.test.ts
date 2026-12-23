@@ -198,6 +198,32 @@ describe("kiara mcp server", () => {
     expect(payments.paragraphs.join(" ")).toContain("credit card");
   });
 
+  it("expands the row pool when one file crowds out the requested file count", async () => {
+    const docs = makeDocsRoot();
+    // Three files × three distinct matching paragraphs: with a 2-row pool the
+    // first pass can group at most 2 files, so the widened retry must recover
+    // all three (each file keeps ≥2 of its 3 rows in any top-8 slice).
+    for (const name of ["alpha-a.md", "alpha-b.md", "alpha-c.md"]) {
+      const letter = name.at(-2);
+      writeFileSync(
+        join(docs, name),
+        `---\ntitle: Alpha ${letter?.toUpperCase()}\n---\n\n# Alpha ${letter?.toUpperCase()}\n\n` +
+          [`alpha notes part one for ${letter}`, `alpha notes part two for ${letter}`, `alpha notes part three for ${letter}`]
+            .map((text) => `${text}.\n`)
+            .join("\n"),
+      );
+    }
+    const client = await connectServer(docs, { rowPool: 2, okfOut: "pooled.okf.json" });
+
+    const search = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "alpha", limit: 5 } })) as CallToolResult,
+    );
+    expect(search.results.length).toBe(3);
+    for (const hit of search.results) {
+      expect(hit.paragraphMatch.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
   it("honors raw-token indexing with normalize: false", async () => {
     const docs = makeDocsRoot();
     const client = await connectServer(docs, { normalize: false, okfOut: "raw.okf.json" });

@@ -53,6 +53,8 @@ export interface KiaraMcpOptions {
   readonly okfOut?: string | null;
   /** Truncate indexed file content to this many characters (default: off). */
   readonly maxFileChars?: number;
+  /** Row pool per search call (default 200; widened automatically when one file crowds out others). */
+  readonly rowPool?: number;
   /** Base directory for resolving relative paths (default: process.cwd()). */
   readonly cwd?: string;
 }
@@ -66,6 +68,8 @@ interface KiaraIndex {
   readonly docsRoot: string | null;
   /** Char cap applied to file content — both indexed and returned to the LLM. */
   readonly maxFileChars?: number;
+  /** Base row pool for search calls. */
+  readonly rowPool?: number;
 }
 
 interface McpSearchHit {
@@ -132,6 +136,7 @@ async function buildIndex(options: KiaraMcpOptions): Promise<KiaraIndex> {
     searcher: createSiteSearch(bundle),
     docsRoot,
     maxFileChars: options.maxFileChars,
+    rowPool: options.rowPool,
   };
 }
 
@@ -170,31 +175,61 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Default row pool per search call: enough rows to group dozens of files. */
+const DEFAULT_ROW_POOL = 200;
+
+/** Files grouped from search rows, in best-first order, before content reads. */
+interface GroupedFileHit {
+  path: string;
+  paragraphs: string[];
+}
+
+/** Group v2 search rows by file, keeping the searcher's best-first order. */
+function groupByFile(rows: readonly ScoredSearchRowV2[]): GroupedFileHit[] {
+  const byFile = new Map<string, GroupedFileHit>();
+  for (const row of rows) {
+    const hit = byFile.get(row.path);
+    if (hit) hit.paragraphs.push(row.text);
+    else byFile.set(row.path, { path: row.path, paragraphs: [row.text] });
+  }
+  return [...byFile.values()];
+}
+
 /** Group search rows by file: matched paragraphs best-first + full file content. */
 async function runSearch(
   index: KiaraIndex,
   query: string,
   limit: number,
 ): Promise<McpSearchPayload> {
-  const outcome = await index.searcher.search(query, { limit: 200 });
+  const pool = index.rowPool ?? DEFAULT_ROW_POOL;
+  let outcome = await index.searcher.search(query, { limit: pool });
   if (outcome.error) throw outcome.error;
 
   // The server only ever projects v2 bundles (bundleFromOkf), so rows are v2.
-  const rows = outcome.results as readonly ScoredSearchRowV2[];
-  const byFile = new Map<string, McpSearchHit>();
-  for (const row of rows) {
-    const hit = byFile.get(row.path);
-    if (hit) hit.paragraphMatch.push(row.text);
-    else {
-      byFile.set(row.path, {
-        filename: row.path,
-        paragraphMatch: [row.text],
-        fileContent: fileContentFor(index, row.path),
-      });
+  let rows = outcome.results as readonly ScoredSearchRowV2[];
+  let hits = groupByFile(rows);
+
+  // A saturated pool can fill with one huge file's paragraphs and starve the
+  // requested file count — widen the pool once in that pathological case.
+  if (hits.length < limit && rows.length >= pool) {
+    const retry = await index.searcher.search(query, { limit: pool * 4 });
+    if (!retry.error) {
+      const retryRows = retry.results as readonly ScoredSearchRowV2[];
+      if (retryRows.length > rows.length) {
+        rows = retryRows;
+        hits = groupByFile(rows);
+      }
     }
   }
 
-  const payload: McpSearchPayload = { query, results: [...byFile.values()].slice(0, limit) };
+  const payload: McpSearchPayload = {
+    query,
+    results: hits.slice(0, limit).map((hit) => ({
+      filename: hit.path,
+      paragraphMatch: hit.paragraphs,
+      fileContent: fileContentFor(index, hit.path),
+    })),
+  };
   if (Object.keys(outcome.correctedKeywords).length > 0) {
     payload.correctedKeywords = { ...outcome.correctedKeywords };
   }
