@@ -113,6 +113,48 @@ throwing — safe to call from UI code.
 Graph and pipeline APIs are exported too: `buildGraph(docs, opts)`,
 `bundleFromOkf(graph, opts)`, `normalizeText()`, `normalizeQuery()`.
 
+## MCP server (`kiara-mcp`)
+
+`kiara-mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io)
+server that lets any MCP client — Claude Desktop, an orchestrator agent, your
+own tooling — search a Kiara knowledge graph. Point it at a docs directory (an
+OKF graph is generated at startup) or an existing `*.okf.json`:
+
+```bash
+kiara-mcp ./docs                       # docs mode: generates knowledge-graph.okf.json
+kiara-mcp knowledge-graph.okf.json     # OKF mode: reuse an existing graph
+```
+
+It exposes three tools over stdio:
+
+| Tool | Input | Returns |
+| --- | --- | --- |
+| `search` | `{ query, limit? }` | Top files: `filename`, `paragraphMatch` (matched paragraphs, best first) and `fileContent` — the whole file, so the agent can follow links to other docs or sections without re-reading anything |
+| `list_documents` | `{}` | Every indexed document with path, title and paragraph texts |
+| `get_document` | `{ path }` | Full text of one document |
+
+Indexing applies the same normalization pipeline as the web component (OKF
+stays human-readable — the pipeline runs when the graph is projected onto the
+index); `--no-normalize` indexes raw tokens instead. The full flag set
+(`--stopwords`, `--synonyms`, `--graph-depth`, `--base-url`, `--field`,
+`--okf-out`, `--max-file-chars`) mirrors `kiara-index` — run `kiara-mcp --help`.
+
+Wire it into an MCP client config, e.g. Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "kiara": {
+      "command": "npx",
+      "args": ["-y", "-p", "@kapoorlabs/kiara-site-search", "kiara-mcp", "/path/to/docs"]
+    }
+  }
+}
+```
+
+The server API is importable too (`import { createKiaraMcpServer } from
+"kiara-site-search/mcp"`) for embedding into custom MCP hosts.
+
 ## How it works
 
 1. **Index time** (Node): docs are parsed into a knowledge graph (recursive

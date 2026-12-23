@@ -1,6 +1,6 @@
 {
   "name": "@kapoorlabs/kiara-site-search",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Filter-first, private, in-process search for static sites: index Markdown or HTML once, ship a JSON bundle, search with typo-tolerant Kiara — no server, no tracking, no CDN calls.",
   "type": "module",
   "license": "MIT",
@@ -35,7 +35,8 @@
     "test": "vitest run",
     "index:demo": "npm run build && node dist/cli.js demo/docs -o demo/public/search-index.json --okf demo/public/knowledge-graph.okf.json --base-url /docs/",
     "build:demo": "vite build demo --outDir ../demo-dist --emptyOutDir",
-    "demo": "npm run build && npm run index:demo && npm run build:demo && node scripts/serve.mjs demo-dist 4173"
+    "demo": "npm run build && npm run index:demo && npm run build:demo && node scripts/serve.mjs demo-dist 4173",
+    "mcp:demo": "npm run build && node scripts/mcp-demo.mjs"
   },
   "dependencies": {
     "@kapoorlabs/kiara-ts": "^1.2.2",

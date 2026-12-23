@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.0 — MCP server + pure OKF graphs
+
+### Added
+- **`kiara-mcp` local MCP server**: serve Kiara search over stdio to any MCP
+  client (Claude Desktop, orchestrator agents, custom hosts). Point it at a
+  docs directory (the OKF graph is generated at startup) or an existing
+  `*.okf.json`, then call `search` (top files with matched paragraphs plus
+  whole-file content), `list_documents` and `get_document`. The CLI accepts
+  the same lexicon/graph flags as `kiara-index`; the server API is importable
+  from `kiara-site-search/mcp`.
+
+### Changed
+- **OKF purity**: OKF graphs (`knowledge-graph.okf.json`) now hold **raw
+  human-readable tokens** — no stop-word removal, stemming or synonym
+  canonicalization. The normalization pipeline moved from graph generation
+  into OKF→index projection (`bundleFromOkf`), driven by the pipeline `meta`
+  (built-in defaults or your `--stopwords`/`--synonyms` files). OKF version
+  bumped to **1.1**; graphs produced by 0.2.x generators are rejected with a
+  re-index hint.
+
+### Fixed
+- `--no-normalize` on the CLI produced graphs whose terms were silently
+  normalized; raw mode is now a first-class pipeline mode end to end.
+
 ## 0.2.0 — Knowledge-graph pipeline
 
 ### Added
