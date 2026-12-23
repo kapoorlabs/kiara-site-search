@@ -6,7 +6,7 @@ import { buildGraph, GRAPH_GENERATOR, type GraphDepth } from "./graph/builder.js
 import { bundleFromOkf } from "./graph/project.js";
 import { parseStopwordFile, DEFAULT_STOPWORDS } from "./pipeline/stopwords.js";
 import { parseSynonymFile, DEFAULT_SYNONYM_GROUPS } from "./pipeline/synonyms.js";
-import { buildPipelineMeta } from "./pipeline/normalize.js";
+import { RAW_MARKER, buildPipelineMeta } from "./pipeline/normalize.js";
 import type { FieldSpec } from "./types.js";
 import type { SynonymGroup } from "./pipeline/synonyms.js";
 
@@ -137,7 +137,11 @@ const graph = buildGraph(documents, {
   graphDepth: options.graphDepth,
   generator: GRAPH_GENERATOR,
 });
-const meta = buildPipelineMeta(stopwordList, synonymGroups);
+// In --no-normalize mode the index holds raw tokens, so the meta must say
+// "raw" — a pipeline marker would make readers normalize queries asymmetrically.
+const meta = options.normalize
+  ? buildPipelineMeta(stopwordList, synonymGroups)
+  : { pipeline: RAW_MARKER, stopwords: [], synonyms: [] };
 const bundle = bundleFromOkf(graph, { fields: options.fields, meta });
 
 mkdirSync(dirname(options.okf), { recursive: true });

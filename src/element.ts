@@ -1,5 +1,5 @@
 import { createSiteSearch, makeSnippet } from "./searcher.js";
-import type { SiteSearch, SiteSearchBundle, SiteSearchResult } from "./types.js";
+import type { ScoredSearchRow, ScoredSearchRowV2, SiteSearch, SiteSearchBundle, SiteSearchResult } from "./types.js";
 
 export const KIARA_SEARCH_TAG = "kiara-search";
 
@@ -62,7 +62,8 @@ const STYLE = `
   display: block;
   font-weight: 600;
 }
-.kss-section {
+.kss-section,
+.kss-breadcrumb {
   display: block;
   color: var(--kss-muted, #57606a);
   font-size: 0.85em;
@@ -84,6 +85,11 @@ mark {
   padding: 0;
 }
 `;
+
+/** v2 layered rows carry a display breadcrumb; v1 rows carry a section label. */
+function isLayeredRow(row: ScoredSearchRow): row is ScoredSearchRowV2 {
+  return "breadcrumb" in row;
+}
 
 function escapeHtml(text: string): string {
   return text
@@ -235,14 +241,20 @@ export class KiaraSearchElement extends HTMLElementBase {
     }
     const query = this.#input.value;
     this.#list.innerHTML = result.results
-      .map(
-        (row, index) => `
+      .map((row, index) => {
+        const layered = isLayeredRow(row);
+        const meta = layered
+          ? `<span class="kss-breadcrumb">${escapeHtml(row.breadcrumb.join(" › "))}</span>`
+          : row.section
+            ? `<span class="kss-section">${escapeHtml(String(row.section))}</span>`
+            : "";
+        return `
           <li role="option" data-index="${index}">
             <span class="kss-title">${escapeHtml(row.title)}</span>
-            ${row.section ? `<span class="kss-section">${escapeHtml(row.section)}</span>` : ""}
+            ${meta}
             <span class="kss-snippet">${highlightSnippet(row.text, query)}</span>
-          </li>`,
-      )
+          </li>`;
+      })
       .join("");
     this.#input.setAttribute("aria-expanded", "true");
     this.#paintActive();

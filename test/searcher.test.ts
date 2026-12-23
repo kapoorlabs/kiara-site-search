@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { KiaraError } from "@kapoorlabs/kiara-ts";
 import { indexDocuments } from "../src/indexer.js";
 import { createSiteSearch, makeSnippet } from "../src/searcher.js";
-import type { SiteSearchBundle } from "../src/types.js";
+import type { SearchRow, SiteSearchBundle } from "../src/types.js";
 
 const BUNDLE = indexDocuments(
   [
@@ -66,7 +66,7 @@ describe("createSiteSearch", () => {
     const search = createSiteSearch(roundTripped());
     const result = await search.search("installation", { filters: { category: "onboarding" } });
     expect(result.results.length).toBeGreaterThan(0);
-    expect(result.results.every((row) => row.category === "onboarding")).toBe(true);
+    expect(result.results.every((row) => (row as SearchRow).category === "onboarding")).toBe(true);
   });
 
   it("returns a validation error for unknown filter fields", async () => {

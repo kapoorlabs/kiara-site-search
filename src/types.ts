@@ -31,7 +31,7 @@ export interface SiteSearchBundleV1 {
 }
 
 /** v2 row: one hierarchy leaf (paragraph/section) with layered term fields. */
-export type SearchRowV2 = {
+type SearchRowV2Fields = {
   url: string;
   title: string;
   path: string;
@@ -43,7 +43,9 @@ export type SearchRowV2 = {
   text: string;
   /** Display lineage (document title › headings), unit-separator joined. */
   crumbs: string;
-} & Record<string, string | number | boolean>;
+};
+
+export type SearchRowV2 = SearchRowV2Fields & Record<string, string | number | boolean>;
 
 /** v2 adds the pipeline handshake meta and normalized term rows. */
 export interface SiteSearchBundleV2 {
@@ -56,6 +58,20 @@ export interface SiteSearchBundleV2 {
 
 export type SiteSearchBundle = SiteSearchBundleV1 | SiteSearchBundleV2;
 
+/** Any row shape `createSiteSearch` can rank over (v1 flat or v2 layered). */
+export type SearchableRow = SearchRow | SearchRowV2;
+
+/**
+ * A search result row: the underlying row plus its keyword-stage score.
+ * v2 rows additionally carry a display `breadcrumb` (document › headings).
+ */
+export type ScoredSearchRowV2 = SearchRowV2Fields & {
+  readonly score: number;
+  readonly breadcrumb: readonly string[];
+};
+
+export type ScoredSearchRow = (SearchRow & { readonly score: number }) | ScoredSearchRowV2;
+
 /** A function that turns texts into dense vectors for semantic re-ranking. */
 export type EmbeddingFunction = (texts: readonly string[]) => Promise<number[][]>;
 
@@ -67,7 +83,7 @@ export interface SearchFilters {
 export interface SearchOptions {
   readonly filters?: SearchFilters;
   /** Escape hatch: raw Kiara conditions AND-ed with `filters`. */
-  readonly conditions?: readonly Condition<SearchRow>[];
+  readonly conditions?: readonly Condition<SearchableRow>[];
   readonly limit?: number;
 }
 
@@ -82,7 +98,7 @@ export interface SiteSearchOptions {
 }
 
 export interface SiteSearchResult {
-  readonly results: readonly (SearchRow & { readonly score: number })[];
+  readonly results: readonly ScoredSearchRow[];
   /** Typos the keyword stage silently corrected, e.g. `{ paymnt: "payment" }`. */
   readonly correctedKeywords: Readonly<Record<string, string>>;
   readonly latencyMs: number;
