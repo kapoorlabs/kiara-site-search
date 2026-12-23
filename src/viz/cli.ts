@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { loadKnowledgeSource } from "../okf/source.js";
+import { buildVizData, renderVizPage } from "./render.js";
+
+const USAGE = `kiara-viz — see your docs as an interactive graph
+
+Usage:
+  kiara-viz <dir> [options]
+
+<dir> is a directory of Markdown/HTML files, or an Open Knowledge Format
+(OKF v0.3) bundle directory — detected automatically.
+
+Writes one self-contained HTML file (no server, no network): every file is a
+node, every link between files is a labelled arrow, and clicking a node opens
+the rendered file. Press ✕ or Esc to return to the graph.
+
+Options:
+  -o, --out <file>   Output HTML file (default: docs-graph.html)
+      --title <text> Page title (default: the bundle title or directory name)
+  -h, --help         Show this help
+`;
+
+function fail(message: string): never {
+  process.stderr.write(`kiara-viz: ${message}\n\nRun "kiara-viz --help" for usage.\n`);
+  process.exit(1);
+}
+
+interface CliOptions {
+  dir: string;
+  out: string;
+  title: string | null;
+}
+
+function parseArgs(argv: readonly string[]): CliOptions {
+  const options: CliOptions = { dir: "", out: "docs-graph.html", title: null };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "-h" || arg === "--help") {
+      process.stdout.write(USAGE);
+      process.exit(0);
+    } else if (arg === "-o" || arg === "--out") {
+      options.out = argv[++i] ?? fail("Missing value for --out");
+    } else if (arg === "--title") {
+      options.title = argv[++i] ?? fail("Missing value for --title");
+    } else if (arg.startsWith("-")) {
+      fail(`Unknown option "${arg}"`);
+    } else if (!options.dir) {
+      options.dir = arg;
+    } else {
+      fail(`Unexpected argument "${arg}"`);
+    }
+  }
+  if (!options.dir) fail("Missing <dir> argument");
+  return options;
+}
+
+/** Relative URL from the output file to a document's folder, so images resolve. */
+function assetBaseFor(outFile: string, root: string): (path: string) => string {
+  const outDir = dirname(outFile);
+  return (path) => {
+    const docDir = dirname(join(root, path));
+    const rel = relative(outDir, docDir).split(sep).join("/");
+    return rel ? `${encodeURI(rel)}/` : "./";
+  };
+}
+
+async function main(): Promise<void> {
+  const options = parseArgs(process.argv.slice(2));
+  const out = resolve(options.out);
+  let source;
+  try {
+    source = await loadKnowledgeSource(options.dir, { exclude: [out] });
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
+  for (const warning of source.warnings) process.stderr.write(`kiara-viz: warning: ${warning}\n`);
+
+  const data = buildVizData(source.documents, {
+    title: options.title ?? source.label,
+    assetBase: assetBaseFor(out, source.root),
+  });
+  const html = renderVizPage(data);
+  mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(out, html);
+
+  const rel = relative(process.cwd(), out);
+  const shown = rel && !rel.startsWith("..") ? rel : out;
+  const kind = source.mode === "okf" ? "OKF bundle" : "docs";
+  process.stdout.write(
+    `kiara-viz: ${data.nodes.length} files, ${data.edges.length} links (${kind}) → ${shown}\n` +
+      `Open it in your browser: click a file to read it, ✕ or Esc to come back.\n`,
+  );
+}
+
+main().catch((error: unknown) => fail(error instanceof Error ? error.message : String(error)));

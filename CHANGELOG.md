@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.0 — See how your docs connect
+
+### Added
+- **`kiara-viz <docs-or-okf-dir>`** writes an interactive map of your docs as
+  one self-contained, offline HTML file (default `docs-graph.html`; `-o` and
+  `--title` options).
+  - Every file is a node, coloured by folder and sized by how connected it is.
+  - Every link is an arrow labelled with its link text, or with the OKF
+    relationship (`source`, `superseded by`, `resource`, …).
+  - Hover a file to highlight its neighbours; find, drag, zoom and fit to
+    screen.
+  - Click a file to read it rendered (Markdown or HTML) over the graph, with
+    "Links to" / "Linked from" chips. ✕, Esc or the browser's Back button
+    return to the graph; links inside the file open in place; `#doc=<path>`
+    deep links open a file directly.
+  - Follows light/dark mode and reduced-motion preferences, with full
+    keyboard support.
+- Library API: `buildVizData`, `renderGraphHtml` and `renderVizPage`.
+
 ## 0.4.0 — Real Open Knowledge Format
 
 Kiara's "OKF" was a home-grown JSON graph that happened to share a name with

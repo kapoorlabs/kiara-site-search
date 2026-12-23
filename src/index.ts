@@ -17,4 +17,4 @@ export * from "./graph/project.js";
 export * from "./okf/frontmatter.js";
 export * from "./okf/reader.js";
 export * from "./okf/writer.js";
-export * from "./okf/source.js";
+export * from "./okf/source.js";export * from "./viz/render.js";

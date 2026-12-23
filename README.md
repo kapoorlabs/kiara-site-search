@@ -2,8 +2,8 @@
 
 # 🧭 kiara-site-search
 
-**Search that understands your docs — on your website, in your AI agent, and
-in an open format you own.**
+**Search that understands your docs — on your website, in your AI agent, as a
+map you can explore, and in an open format you own.**
 
 Typos forgiven · synonyms understood · no server · no API keys · no tracking
 
@@ -21,9 +21,10 @@ Typos forgiven · synonyms understood · no server · no API keys · no tracking
 | --- | --- | --- |
 | 🔍 **Add search to your docs site** | `kiara-index ./docs` | A search box that finds the right section even when visitors misspell or use different words, with no backend |
 | 🤖 **Let your AI agent search your docs** | `kiara-mcp ./docs` | A search tool for Claude Desktop, VS Code or any MCP client that returns the matching paragraph and the whole file |
+| 🕸️ **See how your docs connect** | `kiara-viz ./docs` | One HTML file with an interactive map of your docs: every file is a dot, every link an arrow. Click any file to read it |
 | 📂 **Own your knowledge in an open format** | `kiara-index ./docs --okf` | Your docs as an [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) bundle: plain Markdown that any OKF tool can read, visualize or extend |
 
-All three start from the same thing you already have: **a folder of Markdown
+All four start from the same thing you already have: **a folder of Markdown
 or HTML files.**
 
 ## What your users experience
@@ -170,6 +171,78 @@ Everything runs locally: your docs never leave your machine.
 
 ---
 
+<a id="visualize"></a>
+
+## 🕸️ Visualize your docs
+
+See your whole documentation set at a glance: what links to what, which
+pages are hubs, and which ones nobody links to. One command, and nothing to
+host:
+
+```bash
+npx kiara-viz ./docs
+# kiara-viz: 42 files, 118 links (docs) → docs-graph.html
+```
+
+Open `docs-graph.html` in any browser, or attach it to a PR or wiki. It's a
+single file that works offline.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-graph.png" alt="Interactive graph: each doc is a coloured dot, arrows show links labelled 'source', 'superseded by' and 'Revenue'" width="820">
+</p>
+
+**What you see**
+
+- 🔵 **Files are nodes.** Each Markdown or HTML file is a dot, coloured by
+  folder (see the legend). Files with more links are bigger.
+- ➡️ **Links are labelled arrows.** An arrow points from the file that links
+  to the file it links to. The label tells you *why*: the link text people
+  click (`Revenue`), or the relationship for OKF bundles (`source`,
+  `superseded by`).
+- ✨ **Hover a file** to highlight its neighbours and read its link labels;
+  everything else fades out.
+
+**Read any file without leaving the map**
+
+Click a file and it opens right on top of the graph, fully rendered
+(headings, tables, code, links), with its connections listed above the text.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-reader.png" alt="A file opened over the graph: title and path, 'Links to' and 'Linked from' chips, rendered Markdown, and an X button at the top right" width="820">
+</p>
+
+```mermaid
+flowchart LR
+    G["🕸️ Graph"] -- "click a file" --> R["📄 Rendered file<br/>+ its links"]
+    R -- "click a link" --> R2["📄 Linked file"]
+    R -- "✕ · Esc · Back" --> G
+    R2 -- "Back" --> R
+```
+
+- **✕ (top right), Esc, or the browser's Back button** takes you straight back
+  to the graph, right where you were.
+- **Links inside the file** open the linked file in the same view, and Back
+  returns to the previous one. External links open in a new tab.
+- **Find a file** with the search box (press Enter to open the first match),
+  **drag** to rearrange, **scroll** to zoom, and use **Fit to screen** to see
+  everything again.
+- **Share a link to one file:** the address ends in `#doc=path/to/file.md`,
+  so the page opens straight to that file.
+
+**Works on OKF bundles too.** Point it at any
+[Open Knowledge Format](#-own-your-knowledge-open-knowledge-format) folder and
+the arrows show how concepts relate:
+
+```bash
+npx kiara-viz ./knowledge -o knowledge-map.html --title "Acme knowledge"
+```
+
+> 💡 Great for documentation reviews: generate the map in CI, attach it as a
+> build artifact, and spot orphaned pages and broken structure before they
+> ship.
+
+---
+
 ## 📂 Own your knowledge: Open Knowledge Format
 
 [**Open Knowledge Format (OKF)**](https://github.com/open-knowledge-format/open-knowledge-format)
@@ -203,7 +276,14 @@ npx kiara-index ./knowledge     # search box for your site
 npx kiara-mcp ./knowledge       # search tool for your agent
 ```
 
-**See your knowledge as a graph** with the official OKF viewer:
+**See your knowledge as a graph** (details in
+[Visualize your docs](#visualize)):
+
+```bash
+npx kiara-viz ./knowledge
+```
+
+Prefer the official OKF tooling? Its reference viewer works too:
 
 ```bash
 git clone https://github.com/open-knowledge-format/open-knowledge-format
@@ -241,6 +321,7 @@ npx kiara-mcp ./docs --synonyms synonyms.txt
 | Understands synonyms out of the box | ✅ | ❌ | ❌ | ❌ | ✅ (configured) |
 | Jumps to the exact section | ✅ | ❌ | ❌ | partial | ✅ |
 | Search tool for AI agents (MCP) | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Interactive map of your docs | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Open Knowledge Format in and out | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Visitors' searches stay private | ✅ | ✅ | ✅ | ✅ | ❌ |
 
@@ -262,6 +343,7 @@ that, pair it with [kiara-rag](https://github.com/kapoorlabs/kiara-rag).
 ```text
 kiara-index <docs-or-okf-dir> [options]   build a search index for your site
 kiara-mcp   <docs-or-okf-dir> [options]   run a local MCP search server
+kiara-viz   <docs-or-okf-dir> [options]   write an interactive map of your docs
 ```
 
 | Option | `kiara-index` | `kiara-mcp` | What it does |
@@ -278,7 +360,14 @@ kiara-mcp   <docs-or-okf-dir> [options]   run a local MCP search server
 | `--graph-depth section` | ✅ | ✅ | Smaller index: match sections instead of paragraphs |
 | `--max-file-chars <n>` | | ✅ | Cap how much file text is sent to the agent |
 
-Run either command with `--help` for details.
+`kiara-viz` options:
+
+| Option | What it does |
+| --- | --- |
+| `-o, --out <file>` | Where to write the map (default `docs-graph.html`) |
+| `--title <text>` | Title shown at the top of the page |
+
+Run any command with `--help` for details.
 </details>
 
 <details>
