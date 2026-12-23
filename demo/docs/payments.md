@@ -7,7 +7,7 @@ tags: payments, invoices
 # Payments Guide
 
 We accept bank transfer, cards and invoices. Payment terms are net 30 for
-annual plans.
+annual plans. Setup help lives in [Getting Started](getting-started.md).
 
 ## Refunds
 

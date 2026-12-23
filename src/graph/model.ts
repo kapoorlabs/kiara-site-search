@@ -33,7 +33,17 @@ export type OkfNode =
       /** Unique per document (slug + `-2`… on collision). */
       anchor?: string;
     }
-  | { id: string; type: "section"; headingId?: string; terms: string[] }
+  | {
+      id: string;
+      type: "section";
+      headingId?: string;
+      terms: string[];
+      /**
+       * Original span text — present on depth-capped graphs where the
+       * section is a leaf and must carry snippet text (`--graph-depth section`).
+       */
+      text?: string;
+    }
   | { id: string; type: "paragraph"; text: string; terms: string[] };
 
 export type OkfEdge =

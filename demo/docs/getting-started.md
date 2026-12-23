@@ -18,3 +18,10 @@ emits a static search index with no server and no tracking.
 
 Filters let visitors narrow results by category, version or any other front
 matter field you declare.
+
+## Troubleshooting
+
+If the indexer reports an error, check that the docs directory exists and
+contains at least one Markdown or HTML file. A failed build usually means a
+typo in a flag — see the [CLI Reference](cli.md) for the full list. Payment
+questions belong in the [Payments Guide](payments.md).

@@ -20,6 +20,20 @@ const DEFAULT_EXTENSIONS = [".md", ".markdown", ".html", ".htm"];
 const HTML_EXTENSIONS = new Set([".html", ".htm"]);
 const IGNORED_DIRECTORIES = new Set(["node_modules", "dist", "demo-dist"]);
 
+/** Read a docs directory into in-memory documents (no indexing). */
+export async function loadSiteDocuments(
+  dir: string,
+  extensions: readonly string[] = DEFAULT_EXTENSIONS,
+): Promise<IndexDocument[]> {
+  const files = await walk(dir, extensions);
+  return Promise.all(
+    files.map(async (file) => ({
+      path: relative(dir, file).split("\\").join("/"),
+      content: await readFile(file, "utf8"),
+    })),
+  );
+}
+
 export function indexDocuments(
   documents: readonly IndexDocument[],
   options: IndexOptions = {},
@@ -84,13 +98,13 @@ export async function indexSite(
   return indexDocuments(documents, options);
 }
 
-function toUrl(path: string, baseUrl: string): string {
+export function toUrl(path: string, baseUrl: string): string {
   const withoutExtension = path.replace(/\.(md|markdown|html?)$/i, "");
   const cleanBase = baseUrl.replace(/\/+$/, "");
   return cleanBase ? `${cleanBase}/${withoutExtension}`.replace(/\/{2,}/g, "/") : withoutExtension;
 }
 
-function humanizeBasename(path: string): string {
+export function humanizeBasename(path: string): string {
   const base = path.split("/").pop() ?? path;
   return base.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
 }

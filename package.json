@@ -28,7 +28,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
-    "index:demo": "npm run build && node dist/cli.js demo/docs -o demo/public/search-index.json --base-url /docs/",
+    "index:demo": "npm run build && node dist/cli.js demo/docs -o demo/public/search-index.json --okf demo/public/knowledge-graph.okf.json --base-url /docs/",
     "build:demo": "vite build demo --outDir ../demo-dist --emptyOutDir",
     "demo": "npm run build && npm run index:demo && npm run build:demo && node scripts/serve.mjs demo-dist 4173"
   },

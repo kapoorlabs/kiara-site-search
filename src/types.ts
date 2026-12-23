@@ -1,4 +1,5 @@
 import type { Condition } from "@kapoorlabs/kiara-ts";
+import type { PipelineMeta } from "./pipeline/normalize.js";
 
 /** Serializable description of a structured filter field carried in a bundle. */
 export interface FieldSpec {
@@ -23,11 +24,37 @@ export type SearchRow = {
 } & Record<string, string | number | boolean>;
 
 /** The JSON artifact the indexer emits and the browser (or Node) loads. */
-export interface SiteSearchBundle {
+export interface SiteSearchBundleV1 {
   readonly version: 1;
   readonly fields: readonly FieldSpec[];
   readonly rows: readonly SearchRow[];
 }
+
+/** v2 row: one hierarchy leaf (paragraph/section) with layered term fields. */
+export type SearchRowV2 = {
+  url: string;
+  title: string;
+  path: string;
+  /** Layer terms — the internal kiara index tree branches through these. */
+  fileTerms: string;
+  headingTerms: string;
+  sectionTerms: string;
+  paragraphTerms: string;
+  text: string;
+  /** Display lineage (document title › headings), unit-separator joined. */
+  crumbs: string;
+} & Record<string, string | number | boolean>;
+
+/** v2 adds the pipeline handshake meta and normalized term rows. */
+export interface SiteSearchBundleV2 {
+  readonly version: 2;
+  readonly fields: readonly FieldSpec[];
+  readonly rows: readonly SearchRowV2[];
+  /** Pipeline handshake — lets readers normalize queries exactly as the index was built. */
+  readonly meta?: PipelineMeta;
+}
+
+export type SiteSearchBundle = SiteSearchBundleV1 | SiteSearchBundleV2;
 
 /** A function that turns texts into dense vectors for semantic re-ranking. */
 export type EmbeddingFunction = (texts: readonly string[]) => Promise<number[][]>;

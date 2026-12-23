@@ -11,3 +11,6 @@ export * from "./pipeline/normalize.js";
 export * from "./graph/model.js";
 export * from "./graph/okf.js";
 export * from "./graph/links.js";
+export * from "./graph/markdown-tree.js";
+export * from "./graph/builder.js";
+export * from "./graph/project.js";
