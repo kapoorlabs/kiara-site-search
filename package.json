@@ -1,6 +1,6 @@
 {
   "name": "@kapoorlabs/kiara-site-search",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Filter-first, private, in-process search for static sites: index Markdown or HTML once, ship a JSON bundle, search with typo-tolerant Kiara — no server, no tracking, no CDN calls.",
   "type": "module",
   "license": "MIT",

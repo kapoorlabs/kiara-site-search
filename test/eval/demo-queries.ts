@@ -1,0 +1,111 @@
+import type { EvalQuery } from "./synthetic-corpus.js";
+
+/**
+ * 30 hand-labeled seed queries per class against the demo corpus
+ * (demo/docs: CLI Reference, Getting Started, Payments Guide).
+ * Labels were fixed once from the doc contents; the eval checks the
+ * expected document appears among the top 5 results.
+ */
+export const DEMO_PLAIN: readonly EvalQuery[] = [
+  { query: "payments", expectedTitle: "Payments Guide" },
+  { query: "invoices", expectedTitle: "Payments Guide" },
+  { query: "refunds", expectedTitle: "Payments Guide" },
+  { query: "billing", expectedTitle: "Payments Guide" },
+  { query: "cards", expectedTitle: "Payments Guide" },
+  { query: "transfer", expectedTitle: "Payments Guide" },
+  { query: "annual", expectedTitle: "Payments Guide" },
+  { query: "cycle", expectedTitle: "Payments Guide" },
+  { query: "support", expectedTitle: "Payments Guide" },
+  { query: "approved", expectedTitle: "Payments Guide" },
+  { query: "installation", expectedTitle: "Getting Started" },
+  { query: "configuration", expectedTitle: "Getting Started" },
+  { query: "filters", expectedTitle: "Getting Started" },
+  { query: "troubleshooting", expectedTitle: "Getting Started" },
+  { query: "package", expectedTitle: "Getting Started" },
+  { query: "visitors", expectedTitle: "Getting Started" },
+  { query: "emits", expectedTitle: "Getting Started" },
+  { query: "declare", expectedTitle: "Getting Started" },
+  { query: "terminal", expectedTitle: "CLI Reference" },
+  { query: "preview", expectedTitle: "CLI Reference" },
+  { query: "directory", expectedTitle: "CLI Reference" },
+  { query: "markdown", expectedTitle: "CLI Reference" },
+  { query: "indexer", expectedTitle: "CLI Reference" },
+  { query: "bundle", expectedTitle: "CLI Reference" },
+  { query: "command", expectedTitle: "CLI Reference" },
+  { query: "server", expectedTitle: "CLI Reference" },
+  { query: "walks", expectedTitle: "CLI Reference" },
+  { query: "setup", expectedTitle: "Getting Started" },
+  { query: "bank", expectedTitle: "Payments Guide" },
+  { query: "business", expectedTitle: "Payments Guide" },
+];
+
+/** One-edit corruptions of words that exist in the demo docs. */
+export const DEMO_TYPO: readonly EvalQuery[] = [
+  { query: "paymnt", expectedTitle: "Payments Guide" },
+  { query: "pyments", expectedTitle: "Payments Guide" },
+  { query: "invoce", expectedTitle: "Payments Guide" },
+  { query: "invocies", expectedTitle: "Payments Guide" },
+  { query: "refuns", expectedTitle: "Payments Guide" },
+  { query: "billng", expectedTitle: "Payments Guide" },
+  { query: "anual", expectedTitle: "Payments Guide" },
+  { query: "cycel", expectedTitle: "Payments Guide" },
+  { query: "supprot", expectedTitle: "Payments Guide" },
+  { query: "approvd", expectedTitle: "Payments Guide" },
+  { query: "tranfer", expectedTitle: "Payments Guide" },
+  { query: "instalation", expectedTitle: "Getting Started" },
+  { query: "seutp", expectedTitle: "Getting Started" },
+  { query: "configuraton", expectedTitle: "Getting Started" },
+  { query: "fliters", expectedTitle: "Getting Started" },
+  { query: "troubleshootng", expectedTitle: "Getting Started" },
+  { query: "packge", expectedTitle: "Getting Started" },
+  { query: "vistors", expectedTitle: "Getting Started" },
+  { query: "emts", expectedTitle: "Getting Started" },
+  { query: "declar", expectedTitle: "Getting Started" },
+  { query: "comand", expectedTitle: "CLI Reference" },
+  { query: "terminl", expectedTitle: "CLI Reference" },
+  { query: "directoy", expectedTitle: "CLI Reference" },
+  { query: "prevew", expectedTitle: "CLI Reference" },
+  { query: "servr", expectedTitle: "CLI Reference" },
+  { query: "markdwn", expectedTitle: "CLI Reference" },
+  { query: "budle", expectedTitle: "CLI Reference" },
+  { query: "indxer", expectedTitle: "CLI Reference" },
+  { query: "waalks", expectedTitle: "CLI Reference" },
+  { query: "servrs", expectedTitle: "CLI Reference" },
+];
+
+/**
+ * Thesaurus members that do NOT appear in the expected doc but canonicalize
+ * (through the default pipeline) to a word that does.
+ */
+export const DEMO_SYNONYM: readonly EvalQuery[] = [
+  { query: "exception", expectedTitle: "Getting Started" },
+  { query: "failure", expectedTitle: "Getting Started" },
+  { query: "compile", expectedTitle: "Getting Started" },
+  { query: "library", expectedTitle: "Getting Started" },
+  { query: "option", expectedTitle: "Getting Started" },
+  { query: "switch", expectedTitle: "Getting Started" },
+  { query: "debug", expectedTitle: "Getting Started" },
+  { query: "debugging", expectedTitle: "Getting Started" },
+  { query: "manual", expectedTitle: "Getting Started" },
+  { query: "documentation", expectedTitle: "Getting Started" },
+  { query: "execute", expectedTitle: "Getting Started" },
+  { query: "invoke", expectedTitle: "Getting Started" },
+  { query: "find", expectedTitle: "Getting Started" },
+  { query: "lookup", expectedTitle: "Getting Started" },
+  { query: "folder", expectedTitle: "Getting Started" },
+  { query: "config", expectedTitle: "Getting Started" },
+  { query: "setting", expectedTitle: "Getting Started" },
+  { query: "make", expectedTitle: "Getting Started" },
+  { query: "begin", expectedTitle: "CLI Reference" },
+  { query: "commence", expectedTitle: "CLI Reference" },
+  { query: "parsing", expectedTitle: "CLI Reference" },
+  { query: "download", expectedTitle: "CLI Reference" },
+  { query: "dependence", expectedTitle: "CLI Reference" },
+  { query: "query", expectedTitle: "CLI Reference" },
+  { query: "tutorial", expectedTitle: "Payments Guide" },
+  { query: "walkthrough", expectedTitle: "Payments Guide" },
+  { query: "initiate", expectedTitle: "Payments Guide" },
+  { query: "install", expectedTitle: "Payments Guide" },
+  { query: "halt", expectedTitle: "Getting Started" },
+  { query: "reboot", expectedTitle: "CLI Reference" },
+];

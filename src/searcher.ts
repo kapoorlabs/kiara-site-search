@@ -9,7 +9,13 @@ import {
 } from "@kapoorlabs/kiara-ts";
 import { cosineSimilarity, hashingEmbedder } from "./embedder.js";
 import { buildSchemaFields, buildSchemaFieldsV2 } from "./fields.js";
-import { normalizeQuery, normalizeTextRaw, readPipelineMeta } from "./pipeline/normalize.js";
+import {
+  normalizeQuery,
+  normalizeText,
+  normalizeTextRaw,
+  readPipelineMeta,
+} from "./pipeline/normalize.js";
+import { createQueryCorrector } from "./pipeline/correct.js";
 import { CRUMB_SEPARATOR } from "./graph/project.js";
 import type {
   EmbeddingFunction,
@@ -149,6 +155,28 @@ function createV2Search(bundle: SiteSearchBundleV2, options: SiteSearchOptions):
   // version — a mismatched reader must not silently mis-normalize queries.
   const pipeline = readPipelineMeta(bundle.meta);
 
+  // Canonical term vocabulary across all layers — the correction target for
+  // query terms the pipeline could not normalize into the index (see below).
+  const vocabulary = new Set<string>();
+  for (const row of bundle.rows as SearchRowV2[]) {
+    for (const layer of LAYERS) {
+      const value = row[layer.field];
+      if (typeof value === "string" && value.length > 0) {
+        for (const term of value.split(" ")) {
+          if (term !== "") vocabulary.add(term);
+        }
+      }
+    }
+  }
+  const corrector = createQueryCorrector(vocabulary, (raw) =>
+    pipeline.mode === "pipeline"
+      ? normalizeText(raw, {
+          stopwords: pipeline.stopwords,
+          synonyms: pipeline.synonyms,
+        }).terms
+      : normalizeTextRaw(raw).terms,
+  );
+
   const embed = resolveEmbedder(options);
   const defaultLimit = options.limit ?? 8;
   const vectorCache = new Map<string, number[]>();
@@ -179,13 +207,22 @@ function createV2Search(bundle: SiteSearchBundleV2, options: SiteSearchOptions):
       };
 
       // Query side of the pipeline — the same lists the index was built with.
-      const queryTerms =
+      const normalizedTerms =
         pipeline.mode === "pipeline"
           ? normalizeQuery(trimmed, {
               stopwords: pipeline.stopwords,
               synonyms: pipeline.synonyms,
             }).terms
           : normalizeTextRaw(trimmed).terms;
+
+      // Terms the pipeline could not land inside the index vocabulary get a
+      // one-edit, pipeline-mapped correction (e.g. a typo of a word the
+      // synonym layer canonicalized, or one that broke the stemmer's
+      // pattern). In-vocabulary terms — the normal case — pass through
+      // untouched, so plain queries never pay for this.
+      const correction = corrector.correct(trimmed, normalizedTerms);
+      const queryTerms = correction.terms;
+      const corrected: Record<string, string> = { ...correction.corrections };
 
       interface MergedCandidate {
         row: SearchRowV2;
@@ -194,7 +231,6 @@ function createV2Search(bundle: SiteSearchBundleV2, options: SiteSearchOptions):
         order: number;
       }
       const merged = new Map<string, MergedCandidate>();
-      const corrected: Record<string, string> = {};
       let order = 0;
       try {
         for (const layer of LAYERS) {
