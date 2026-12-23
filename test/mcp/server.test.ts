@@ -66,7 +66,7 @@ function parsePayload(result: CallToolResult): any {
 
 describe("kiara mcp server", () => {
   it("reports the server version", () => {
-    expect(MCP_SERVER_VERSION).toBe("0.5.0");
+    expect(MCP_SERVER_VERSION).toBe("0.6.0");
   });
 
   it("throws for a missing target", async () => {

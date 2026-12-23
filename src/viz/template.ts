@@ -147,6 +147,7 @@ iframe.content { flex: 1; width: 100%; border: 0; background: var(--panel); }
   <iframe class="content" id="content" title="File content" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe>
 </dialog>
 <script id="kiara-data" type="application/json">__KIARA_DATA__</script>
+__KIARA_MERMAID__
 <script>
 (function () {
   "use strict";
@@ -431,7 +432,11 @@ iframe.content { flex: 1; width: 100%; border: 0; background: var(--panel); }
     "pre{background:var(--code);padding:14px 16px;border-radius:8px;overflow:auto}pre code{padding:0;background:none}",
     "table{border-collapse:collapse;margin:1em 0}th,td{border:1px solid var(--border);padding:6px 10px;text-align:left}",
     "blockquote{margin:1em 0;padding:.2em 1em;border-left:4px solid var(--border);color:var(--muted)}",
-    "img{max-width:100%}hr{border:0;border-top:1px solid var(--border)}",
+    "img{max-width:100%;height:auto}",
+    ".diagram{margin:1.2em 0;text-align:center;overflow:auto}.diagram svg{max-width:100%;height:auto}",
+    ".diagram-error{font-size:13px;color:#b91c1c;margin:1em 0 -.6em}",
+    "@media (prefers-color-scheme:dark){.diagram-error{color:#fca5a5}}",
+    "hr{border:0;border-top:1px solid var(--border)}",
     ".meta{font-size:13px;color:var(--muted);border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin-bottom:8px}",
     ".meta dl{display:grid;grid-template-columns:max-content 1fr;gap:2px 12px;margin:0}.meta dt{font-weight:600}.meta dd{margin:0;word-break:break-word}"
   ].join("");
@@ -447,10 +452,61 @@ iframe.content { flex: 1; width: 100%; border: 0; background: var(--panel); }
     }).join("") + "</dl></details>";
   }
 
+  // ---- diagrams: Mermaid runs here (the reader sandbox has no scripts) ------
+  var darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  var diagramCache = {};
+  var diagramSeq = 0;
+  var mermaidTheme = null;
+  function diagramsFor(node, done) {
+    if (!node.diagrams || !window.mermaid) { done(node.html); return; }
+    var theme = darkQuery.matches ? "dark" : "default";
+    var key = theme + "\\n" + node.id;
+    if (diagramCache[key]) { done(diagramCache[key]); return; }
+    if (mermaidTheme !== theme) {
+      window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: theme });
+      mermaidTheme = theme;
+    }
+    var holder = document.createElement("template");
+    holder.innerHTML = node.html;
+    var blocks = Array.prototype.slice.call(holder.content.querySelectorAll(".mermaid"));
+    var chain = Promise.resolve();
+    blocks.forEach(function (block) {
+      chain = chain.then(function () {
+        var code = block.textContent || "";
+        var renderId = "kiara-diagram-" + (++diagramSeq);
+        return window.mermaid.render(renderId, code).then(function (result) {
+          var figure = document.createElement("div");
+          figure.className = "diagram";
+          figure.setAttribute("role", "img");
+          figure.setAttribute("aria-label", "Diagram");
+          figure.innerHTML = result.svg;
+          block.replaceWith(figure);
+        }, function (error) {
+          var stray = document.getElementById("d" + renderId);
+          if (stray) stray.remove();
+          var note = document.createElement("p");
+          note.className = "diagram-error";
+          note.textContent = "Diagram could not be rendered: " + String((error && error.message) || error).split("\\n")[0];
+          var pre = document.createElement("pre");
+          pre.textContent = code;
+          block.replaceWith(note, pre);
+        });
+      });
+    });
+    chain.then(function () {
+      diagramCache[key] = holder.innerHTML;
+      done(holder.innerHTML);
+    });
+  }
+  darkQuery.addEventListener("change", function () {
+    if (current && current.diagrams && dialog.open) show(current.id, null);
+  });
+
   var opener = null;
   var depth = 0;
   var closing = false;
   var current = null;
+  var loadSeq = 0;
 
   function chip(edge, other) {
     var button = document.createElement("button");
@@ -489,9 +545,13 @@ iframe.content { flex: 1; width: 100%; border: 0; background: var(--panel); }
     if (inc) links.appendChild(inc);
     var head = "<meta charset=\\"utf-8\\">" + (node.base ? "<base href=\\"" + escapeText(node.base) + "\\">" : "") +
       "<style>" + DOC_CSS + "</style>";
-    frame.onload = function () { wireFrame(anchor); };
-    frame.srcdoc = "<!doctype html><html><head>" + head + "</head><body><article>" +
-      metaBlock(node.meta) + node.html + "</article></body></html>";
+    var load = ++loadSeq;
+    diagramsFor(node, function (html) {
+      if (load !== loadSeq) return;
+      frame.onload = function () { wireFrame(anchor); };
+      frame.srcdoc = "<!doctype html><html><head>" + head + "</head><body><article>" +
+        metaBlock(node.meta) + html + "</article></body></html>";
+    });
     if (!dialog.open) dialog.showModal();
     focusNeighbourhood(null);
   }

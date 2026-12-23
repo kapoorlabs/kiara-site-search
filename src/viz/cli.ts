@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { loadKnowledgeSource } from "../okf/source.js";
-import { buildVizData, renderVizPage } from "./render.js";
+import { buildVizData, fileImageLoader, renderVizPage } from "./render.js";
 
 const USAGE = `kiara-viz — see your docs as an interactive graph
 
@@ -14,7 +14,7 @@ Usage:
 
 Writes one self-contained HTML file (no server, no network): every file is a
 node, every link between files is a labelled arrow, and clicking a node opens
-the rendered file. Press ✕ or Esc to return to the graph.
+the rendered file — images and Mermaid diagrams included. Press ✕ or Esc to return to the graph.
 
 Options:
   -o, --out <file>   Output HTML file (default: docs-graph.html)
@@ -80,6 +80,7 @@ async function main(): Promise<void> {
   const data = buildVizData(source.documents, {
     title: options.title ?? source.label,
     assetBase: assetBaseFor(out, source.root),
+    loadImage: fileImageLoader(source.root),
   });
   const html = renderVizPage(data);
   mkdirSync(dirname(out), { recursive: true });

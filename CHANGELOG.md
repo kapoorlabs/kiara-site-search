@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0 — Images and diagrams in the docs map
+
+### Added
+- **`kiara-viz` renders images and Mermaid diagrams** in the file reader.
+  - Local images (relative, or `/`-rooted at the docs folder) are embedded as
+    data URIs, so the HTML stays self-contained and offline wherever you move
+    it. Remote images are left as links; images over 5 MB keep their path.
+  - ` ```mermaid ` blocks (and `class="mermaid"` elements in HTML files)
+    render as SVG diagrams in the current light/dark theme. Diagrams that
+    fail to parse show their source with the error.
+  - The Mermaid runtime is embedded only when a file contains a diagram, so
+    pages without diagrams stay small.
+- Library API: `fileImageLoader(root)`, the `loadImage` option on
+  `buildVizData`, and `renderVizPage(data, { mermaidScript })`.
+
 ## 0.5.0 — See how your docs connect
 
 ### Added

@@ -205,7 +205,8 @@ single file that works offline.
 **Read any file without leaving the map**
 
 Click a file and it opens right on top of the graph, fully rendered
-(headings, tables, code, links), with its connections listed above the text.
+(headings, tables, code, links, **images and Mermaid diagrams**), with its
+connections listed above the text.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-reader.png" alt="A file opened over the graph: title and path, 'Links to' and 'Linked from' chips, rendered Markdown, and an X button at the top right" width="820">
@@ -226,6 +227,16 @@ flowchart LR
 - **Find a file** with the search box (press Enter to open the first match),
   **drag** to rearrange, **scroll** to zoom, and use **Fit to screen** to see
   everything again.
+- **Images and diagrams just work.** Local images (`![](img/arch.png)`) are
+  embedded into the page, and ` ```mermaid ` blocks render as diagrams that
+  follow light/dark mode. It all works offline, even after you move or email
+  the file. A diagram with a typo shows its source and the error instead of a
+  blank space.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-diagrams.png" alt="A file opened in the reader showing a rendered Mermaid flowchart and sequence diagram, a clear error message for a broken diagram, and an embedded screenshot" width="820">
+</p>
+
 - **Share a link to one file:** the address ends in `#doc=path/to/file.md`,
   so the page opens straight to that file.
 

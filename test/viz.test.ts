@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { buildVizData, renderGraphHtml } from "../src/viz/render.js";
+import { buildVizData, fileImageLoader, renderGraphHtml, renderVizPage } from "../src/viz/render.js";
 import { loadKnowledgeSource } from "../src/okf/source.js";
 
 const dirs: string[] = [];
@@ -113,5 +113,58 @@ describe.skipIf(!existsSync(CLI))("kiara-viz CLI", () => {
     const html = readFileSync(out, "utf8");
     expect(html).toContain("<title>Mini</title>");
     expect(html).toContain('"labels":["B"]');
+  });
+});
+
+describe("images and diagrams", () => {
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+  it("inlines local images as data URIs and leaves remote or oversized ones alone", () => {
+    const root = tempDir({ "img/logo.png": "", "guides/shot.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>" });
+    writeFileSync(join(root, "img/logo.png"), PNG);
+    const docs = [
+      {
+        path: "guides/a.md",
+        content: "![logo](../img/logo.png) ![abs](/img/logo.png) ![s](shot.svg) ![r](https://x.dev/a.png) ![m](missing.png)",
+      },
+      { path: "b.html", content: "<body><img src='img/logo.png' alt=x></body>" },
+    ];
+    const data = buildVizData(docs, { loadImage: fileImageLoader(root) });
+    const a = data.nodes.find((n) => n.id === "guides/a.md")!.html;
+    expect(a.match(/src="data:image\/png;base64,/g)).toHaveLength(2);
+    expect(a).toContain('src="data:image/svg+xml;base64,');
+    expect(a).toContain('src="https://x.dev/a.png"');
+    expect(a).toContain('src="missing.png"');
+    expect(data.nodes.find((n) => n.id === "b.html")!.html).toContain('src="data:image/png;base64,');
+
+    const capped = buildVizData(docs, { loadImage: fileImageLoader(root, { maxBytes: 10 }) });
+    expect(capped.nodes.find((n) => n.id === "guides/a.md")!.html).not.toContain("data:image/png");
+  });
+
+  it("marks Mermaid diagrams and embeds the runtime only when needed", () => {
+    const docs = [
+      { path: "flow.md", content: "# Flow\n\n```mermaid\ngraph TD; A-->B\n```\n" },
+      { path: "plain.md", content: "# Plain\n\n```js\nlet a = 1;\n```\n" },
+    ];
+    const data = buildVizData(docs);
+    const flow = data.nodes.find((n) => n.id === "flow.md")!;
+    expect(flow.diagrams).toBe(true);
+    expect(flow.html).toContain('<pre class="mermaid">graph TD; A--&gt;B');
+    expect(data.nodes.find((n) => n.id === "plain.md")!.diagrams).toBeUndefined();
+
+    const withDiagrams = renderVizPage(data, { mermaidScript: "window.MERMAID_STUB=1</script>" });
+    expect(withDiagrams).toContain("atob(");
+    expect(withDiagrams).not.toContain("MERMAID_STUB=1</script>");
+    expect(renderGraphHtml([docs[1]!])).not.toContain("__KIARA_MERMAID__");
+    expect(renderGraphHtml([docs[1]!]).length).toBeLessThan(200_000);
+    expect(renderGraphHtml(docs).length).toBeGreaterThan(1_000_000);
+  });
+
+  it("ships viewer scripts that parse", () => {
+    const page = renderVizPage(buildVizData(DOCS), { mermaidScript: "window.stub = 1;" });
+    const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
+    expect(scripts.length).toBe(1);
+    for (const script of scripts) expect(() => new Function(script)).not.toThrow();
+    expect(page).not.toContain("window.stub");
   });
 });

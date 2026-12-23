@@ -3,7 +3,9 @@
  * self-contained HTML page — files are nodes, links are labelled arrows, and
  * clicking a node opens the rendered file in an overlay.
  */
-import { extname } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, extname, join, posix } from "node:path";
 import { Marked } from "marked";
 import { buildGraph } from "../graph/builder.js";
 import { resolveLink } from "../graph/links.js";
@@ -24,6 +26,8 @@ export interface VizNode {
   readonly html: string;
   /** Base URL for the document's relative assets, when known. */
   readonly base?: string;
+  /** True when the file contains Mermaid diagrams (rendered in the viewer). */
+  readonly diagrams?: boolean;
 }
 
 export interface VizEdge {
@@ -47,11 +51,30 @@ export interface VizOptions {
    * corpus-relative path. Omit to leave relative asset URLs as-is.
    */
   readonly assetBase?: (path: string) => string;
+  /**
+   * Inline a local image: given the document's corpus-relative path and the
+   * image `src` as written, return a `data:` URI (or undefined to leave the
+   * `src` unchanged). Keeps the page self-contained when it is moved.
+   */
+  readonly loadImage?: (path: string, src: string) => string | undefined;
+}
+
+export interface VizPageOptions {
+  /**
+   * Mermaid runtime to embed when any file has diagrams: the script source,
+   * or false to skip (diagrams then show as code). Default: the bundled
+   * `mermaid` package.
+   */
+  readonly mermaidScript?: string | false;
 }
 
 const HTML_EXTENSIONS = new Set([".html", ".htm"]);
 const ANCHOR_TAG = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
 const HREF_ATTR = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+const IMG_TAG = /<img\b[^>]*>/gi;
+const SRC_ATTR = /(\ssrc\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+const MERMAID_CODE = /<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g;
+const MERMAID_CLASS = /\sclass\s*=\s*["'][^"']*\bmermaid\b/i;
 const HEADING_TAG = /<h([1-6])((?:\s[^>]*)?)>([\s\S]*?)<\/h\1>/gi;
 const TITLE_TAG = /<title[^>]*>([\s\S]*?)<\/title>/i;
 const BODY_TAG = /<body[^>]*>([\s\S]*?)<\/body>/i;
@@ -160,10 +183,89 @@ function renderMarkdown(content: string): RenderedDoc {
       : scalarText(value);
     if (text) meta[key] = text;
   }
-  const html = marked.parse(body, { async: false });
+  const html = marked
+    .parse(body, { async: false })
+    .replace(MERMAID_CODE, (_whole, code: string) => `<pre class="mermaid">${code}</pre>`);
   const h1 = html.match(FIRST_H1);
   const title = scalarText(data?.title) ?? (h1 ? stripTags(h1[1]) : undefined);
   return { ...(title ? { title } : {}), meta, html, relations: relationsOf(data) };
+}
+
+/** Replace local image sources with inlined `data:` URIs where possible. */
+function inlineImages(html: string, path: string, load: VizOptions["loadImage"]): string {
+  if (!load) return html;
+  return html.replace(IMG_TAG, (tag) => {
+    const match = tag.match(SRC_ATTR);
+    const raw = match?.[2] ?? match?.[3] ?? match?.[4];
+    if (!match || !raw) return tag;
+    const src = decodeEntities(raw);
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(src)) return tag;
+    const uri = load(path, src);
+    return uri ? tag.replace(SRC_ATTR, `${match[1]}"${escapeAttr(uri)}"`) : tag;
+  });
+}
+
+const IMAGE_TYPES: Readonly<Record<string, string>> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".bmp": "image/bmp",
+  ".ico": "image/x-icon",
+};
+
+/**
+ * An image loader for {@link VizOptions.loadImage} that reads files from disk:
+ * `src` resolves against the document's folder (a leading `/` against `root`).
+ * Non-image files and images over `maxBytes` (default 5 MB) are left alone.
+ */
+export function fileImageLoader(
+  root: string,
+  options: { readonly maxBytes?: number } = {},
+): (path: string, src: string) => string | undefined {
+  const maxBytes = options.maxBytes ?? 5 * 1024 * 1024;
+  return (path, src) => {
+    let target = src.replace(/[?#].*$/, "");
+    try {
+      target = decodeURIComponent(target);
+    } catch {
+      // keep as written
+    }
+    const type = IMAGE_TYPES[extname(target).toLowerCase()];
+    if (!type || !target) return undefined;
+    const file = target.startsWith("/")
+      ? join(root, posix.normalize(target))
+      : join(root, dirname(path), target);
+    try {
+      if (statSync(file).size > maxBytes) return undefined;
+      return `data:${type};base64,${readFileSync(file).toString("base64")}`;
+    } catch {
+      return undefined;
+    }
+  };
+}
+
+let bundledMermaid: string | false | undefined;
+function loadBundledMermaid(): string | false {
+  if (bundledMermaid === undefined) {
+    try {
+      const require = createRequire(import.meta.url);
+      bundledMermaid = readFileSync(require.resolve("mermaid/dist/mermaid.min.js"), "utf8");
+    } catch {
+      bundledMermaid = false;
+    }
+  }
+  return bundledMermaid;
+}
+
+/** A `<script>` element for arbitrary JS that cannot terminate early. */
+function inlineScript(source: string): string {
+  if (!/<\/script|<!--|<script/i.test(source)) return `<script>${source}</script>`;
+  const encoded = Buffer.from(source, "utf8").toString("base64");
+  return `<script>(0,eval)(new TextDecoder().decode(Uint8Array.from(atob("${encoded}"),function(c){return c.charCodeAt(0)})))</script>`;
 }
 
 function renderHtml(content: string): RenderedDoc {
@@ -230,7 +332,11 @@ export function buildVizData(documents: readonly IndexDocument[], options: VizOp
         set.add(label);
         labels.set(resolved.path, set);
       }
-      const html = addHeadingIds(annotateLinks(rendered.html, document.path, corpusFiles, labels));
+      const html = inlineImages(
+        addHeadingIds(annotateLinks(rendered.html, document.path, corpusFiles, labels)),
+        document.path,
+        options.loadImage,
+      );
       const slash = document.path.indexOf("/");
       return {
         id: document.path,
@@ -240,6 +346,7 @@ export function buildVizData(documents: readonly IndexDocument[], options: VizOp
         meta: rendered.meta,
         html,
         ...(options.assetBase ? { base: options.assetBase(document.path) } : {}),
+        ...(MERMAID_CLASS.test(html) ? { diagrams: true } : {}),
       };
     });
 
@@ -277,14 +384,18 @@ function scriptJson(value: unknown): string {
 }
 
 /** Render the complete, self-contained viewer page. */
-export function renderGraphHtml(documents: readonly IndexDocument[], options: VizOptions = {}): string {
-  return renderVizPage(buildVizData(documents, options));
+export function renderGraphHtml(
+  documents: readonly IndexDocument[],
+  options: VizOptions & VizPageOptions = {},
+): string {
+  return renderVizPage(buildVizData(documents, options), options);
 }
 
 /** Render the viewer page for already-built viz data. */
-export function renderVizPage(data: VizData): string {
-  return VIEWER_TEMPLATE.replace("__KIARA_TITLE__", () => escapeHtml(data.title)).replace(
-    "__KIARA_DATA__",
-    () => scriptJson(data),
-  );
+export function renderVizPage(data: VizData, options: VizPageOptions = {}): string {
+  const needsMermaid = data.nodes.some((node) => node.diagrams);
+  const mermaid = needsMermaid ? (options.mermaidScript ?? loadBundledMermaid()) : false;
+  return VIEWER_TEMPLATE.replace("__KIARA_TITLE__", () => escapeHtml(data.title))
+    .replace("__KIARA_DATA__", () => scriptJson(data))
+    .replace("__KIARA_MERMAID__", () => (mermaid ? inlineScript(mermaid) : ""));
 }
