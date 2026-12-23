@@ -171,6 +171,33 @@ describe("kiara mcp server", () => {
     expect(search.results[0]?.filename ?? "").toBe("shipping.md");
   });
 
+  it("caps fileContent with maxFileChars in docs mode", async () => {
+    const docs = makeDocsRoot();
+    // 120 chars keeps the front matter + H1 + first paragraph intact, so the
+    // doc still has a searchable leaf row while the cap is observable.
+    const client = await connectServer(docs, { maxFileChars: 120, okfOut: "capped.okf.json" });
+
+    const search = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "payments" } })) as CallToolResult,
+    );
+    expect(search.results.length).toBeGreaterThan(0);
+    expect(search.results[0].fileContent.length).toBeLessThanOrEqual(120);
+
+    const doc = parsePayload(
+      (await client.callTool({ name: "get_document", arguments: { path: "payments.md" } })) as CallToolResult,
+    );
+    expect(doc.fileContent.length).toBeLessThanOrEqual(120);
+  });
+
+  it("includes leaf-section text in list_documents at section depth", async () => {
+    const docs = makeDocsRoot();
+    const client = await connectServer(docs, { graphDepth: "section", okfOut: "sections.okf.json" });
+    const payload = parsePayload((await client.callTool({ name: "list_documents", arguments: {} })) as CallToolResult);
+    const payments = payload.documents.find((doc: any) => doc.path === "payments.md");
+    expect(payments.paragraphs.length).toBeGreaterThan(0);
+    expect(payments.paragraphs.join(" ")).toContain("credit card");
+  });
+
   it("honors raw-token indexing with normalize: false", async () => {
     const docs = makeDocsRoot();
     const client = await connectServer(docs, { normalize: false, okfOut: "raw.okf.json" });

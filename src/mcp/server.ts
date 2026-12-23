@@ -64,6 +64,8 @@ interface KiaraIndex {
   readonly searcher: ReturnType<typeof createSiteSearch>;
   /** Docs root when the graph was built from a directory (enables raw file reads). */
   readonly docsRoot: string | null;
+  /** Char cap applied to file content — both indexed and returned to the LLM. */
+  readonly maxFileChars?: number;
 }
 
 interface McpSearchHit {
@@ -124,7 +126,13 @@ async function buildIndex(options: KiaraMcpOptions): Promise<KiaraIndex> {
   }
 
   const bundle = bundleFromOkf(graph, { fields, meta: buildPipelineMetaFrom(options) });
-  return { graph, bundle, searcher: createSiteSearch(bundle), docsRoot };
+  return {
+    graph,
+    bundle,
+    searcher: createSiteSearch(bundle),
+    docsRoot,
+    maxFileChars: options.maxFileChars,
+  };
 }
 
 function buildPipelineMetaFrom(options: KiaraMcpOptions): PipelineMeta {
@@ -196,12 +204,13 @@ async function runSearch(
 /**
  * Full content of an indexed document: the original file in docs mode, a
  * reconstruction from the OKF graph otherwise (no front matter; HTML docs
- * yield their extracted text).
+ * yield their extracted text). Disk reads honor the maxFileChars cap — the
+ * graph was built from capped content, so reconstructions are bounded too.
  */
 function fileContentFor(index: KiaraIndex, path: string): string {
   if (index.docsRoot && isInsideDocsRoot(index.docsRoot, path)) {
     try {
-      return readFileSync(resolve(index.docsRoot, path), "utf8");
+      return capContent(index, readFileSync(resolve(index.docsRoot, path), "utf8"));
     } catch {
       // Deleted after indexing — fall through to the graph reconstruction.
     }
@@ -217,10 +226,16 @@ function readDocumentContent(index: KiaraIndex, path: string): string {
   if (index.docsRoot && isInsideDocsRoot(index.docsRoot, path)) {
     const resolved = resolve(index.docsRoot, path);
     if (existsSync(resolved) && statSync(resolved).isFile()) {
-      return readFileSync(resolved, "utf8");
+      return capContent(index, readFileSync(resolved, "utf8"));
     }
   }
   return reconstructFromGraph(index.graph, path);
+}
+
+function capContent(index: KiaraIndex, content: string): string {
+  return index.maxFileChars && content.length > index.maxFileChars
+    ? content.slice(0, index.maxFileChars)
+    : content;
 }
 
 function isInsideDocsRoot(docsRoot: string, path: string): boolean {
@@ -275,7 +290,12 @@ function listDocuments(
       const node = byId.get(childId);
       if (!node) continue;
       if (isNodeType(node, "paragraph")) paragraphs.push(node.text);
-      else paragraphs.push(...collectParagraphs(childId));
+      else if (isNodeType(node, "section")) {
+        // Depth-capped graphs end at leaf sections that carry span text.
+        if ((children.get(childId)?.length ?? 0) === 0) {
+          if (node.text) paragraphs.push(node.text);
+        } else paragraphs.push(...collectParagraphs(childId));
+      } else paragraphs.push(...collectParagraphs(childId));
     }
     return paragraphs;
   };
