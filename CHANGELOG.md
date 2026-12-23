@@ -1,8 +1,57 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — Real Open Knowledge Format
 
-### Changed
+Kiara's "OKF" was a home-grown JSON graph that happened to share a name with
+the open [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format)
+spec. 0.4.0 adopts the real thing: **OKF v0.3 bundles**, folders of Markdown
+concepts with YAML front matter.
+
+### Added
+- **Read any OKF bundle**: `kiara-index <bundle>` and `kiara-mcp <bundle>`
+  auto-detect OKF bundles (root `index.md` with `okf_version`, or every
+  Markdown file typed) and index every concept. Path-valued front matter
+  (`resource`, `superseded_by`, `computation`, `executor.resource`,
+  `attester.resource`, `sources[].resource`) becomes graph links, and
+  `/`-rooted links resolve from the bundle root. Verified against all four
+  sample bundles in the OKF repo.
+- **Write OKF bundles**: `kiara-index ./docs --okf [dir]` (default
+  `knowledge`) and `kiara-mcp ./docs --okf-out <dir>` turn raw docs into a
+  spec-valid bundle:
+  - front matter is added to, never rewritten (`type`, `title`,
+    `description`, `x-kiara-source`);
+  - HTML is converted to Markdown;
+  - links are rewritten;
+  - reserved `index.md` / `log.md` sources become `overview.md` /
+    `changelog.md`;
+  - per-folder `index.md` listings are generated;
+  - the root `index.md` front matter is preserved across regenerations;
+  - folders Kiara didn't generate are never overwritten.
+
+  New `--title` flag. The output validates with, and renders in, the official
+  OKF reference viewer.
+- MCP `search` hits and `list_documents` entries now include each document's
+  `type`, `title` and `description`.
+- JS API: `readOkfBundle`, `writeOkfBundle`, `planOkfBundle`,
+  `detectOkfBundle`, `loadKnowledgeSource`, `parseFrontMatterBlock`,
+  `withFrontMatter`, `htmlDocumentToMarkdown`, `rewriteMarkdownLinks`.
+
+### Changed (breaking)
+- The `*.okf.json` graph format is **removed**. Passing one prints a
+  migration hint; point the tools at your docs or an OKF bundle instead.
+- `--okf` takes a **directory** and is opt-in. `kiara-mcp` no longer writes a
+  graph file at startup.
+- The in-memory graph is internal: `readOkf` / `validateOkf` /
+  `bundleFromOkf` / `serializeOkf` became `validateGraph` / `bundleFromGraph`.
+  The OKF layer above is the interchange format.
+- Front matter is parsed as real YAML 1.2 (lists, nested maps, quoted
+  strings), falling back to a lenient reader with a warning.
+
+### Fixed
+- Links inside fenced code blocks are no longer treated as graph edges.
+- Links that climb above the docs root are ignored instead of mis-resolving.
+
+### Changed (docs)
 - **README redesigned**: developer-first docs with copy-paste quick start,
   pipeline / OKF-graph / MCP / query-flow diagrams, a comparison table and a
   sharpened value pitch.

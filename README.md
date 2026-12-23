@@ -26,7 +26,8 @@ typos, understands synonyms, and runs entirely in your visitor's browser.**
 | Visitors' keystrokes hit someone's API | **Everything runs on-device** — private by construction |
 | "Paymnt" finds nothing | **Typo forgiveness** — every hierarchy layer is a one-edit-away match |
 | Docs say *error*, user searches *exception* | **Synonym canonicalization** — a built-in thesaurus makes them meet |
-| Search returns a flat list of pages | **A real knowledge graph** — OKF, open, human-readable, yours |
+| Search returns a flat list of pages | **A real knowledge graph** — hierarchy + cross-doc links, searched layer by layer |
+| Your knowledge is locked in a vendor's index | **[Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) in and out** — plain Markdown folders, readable by humans and any OKF tool |
 
 And for the AI era: the same knowledge graph plugs into any MCP client, so
 **your coding agent can search your docs as a tool** — see
@@ -37,10 +38,10 @@ And for the AI era: the same knowledge graph plugs into any MCP client, so
 ```mermaid
 flowchart LR
     docs["📝 Your docs<br/>Markdown · HTML"] -->|"npx kiara-index ./docs"| cli["🧠 kiara-index"]
-    cli --> okf["🗺️ OKF knowledge graph<br/><code>knowledge-graph.okf.json</code>"]
+    okfin["📂 OKF bundle<br/>(from any OKF tool)"] -->|"npx kiara-index ./knowledge"| cli
     cli --> bundle["📦 Search bundle<br/><code>search-index.json</code>"]
-    okf --> element["🔍 &lt;kiara-search&gt;<br/>drop into any page"]
-    bundle --> element
+    cli -.->|"--okf (optional)"| okf["🗺️ OKF bundle<br/><code>knowledge/</code>"]
+    bundle --> element["🔍 &lt;kiara-search&gt;<br/>drop into any page"]
     element --> browser["🚀 Visitor's browser<br/>typo-proof · synonym-aware<br/>hierarchy-aware"]
 ```
 
@@ -50,7 +51,6 @@ Three steps, no framework, no backend:
 
 ```bash
 npx kiara-index ./docs -o search-index.json \
-  --okf knowledge-graph.okf.json \
   --base-url /docs/ \
   --field version:text
 ```
@@ -99,15 +99,15 @@ and why *"seutp"* still resolves: terms the pipeline can't land in the index
 vocabulary get a one-edit, pipeline-mapped correction (*"seutp"* → *setup* →
 `instal`, *"configuraton"* → `configur`).
 
-The pipeline applies when the OKF graph is **projected onto the search
-index** — the OKF file itself stays pure, human-readable JSON with raw
-tokens. `--stopwords <file>` and `--synonyms <file>` *replace* the built-in
-Snowball list and WordNet-derived thesaurus; `--no-normalize` opts out
-entirely.
+The pipeline runs **only when building the search index** — your docs, and
+any OKF bundle written from them, stay exactly as humans wrote them.
+`--stopwords <file>` and `--synonyms <file>` *replace* the built-in Snowball
+list and WordNet-derived thesaurus; `--no-normalize` opts out entirely.
 
-## 🗺️ The OKF knowledge graph (free with every index)
+## 🗺️ The knowledge graph inside
 
-The CLI doesn't just flatten your docs into rows — it builds a graph:
+The CLI doesn't flatten your docs into rows — it builds a graph, and that
+graph's hierarchy **is** the Kiara index tree that gets searched:
 
 ```mermaid
 graph TD
@@ -119,31 +119,96 @@ graph TD
     d1 -.->|"links_to · Setup help"| d2
 ```
 
-OKF ("Open Knowledge Format") is a small, plain-JSON graph spec — nodes
-(`root`, `document`, `heading`, `section`, `paragraph`) and edges
-(`contains`, `links_to`). Readable and reusable without this library:
+Each paragraph row carries its file / heading / section / paragraph term
+layers, so a query can match *"refunds"* in a heading and *"card"* in the
+paragraph beneath it. Relative Markdown links become `links_to` edges, and
+front matter becomes node attributes.
 
-```ts
-import { readOkf, validateOkf } from "kiara-site-search";
+## 📂 Open Knowledge Format (OKF) — in and out
 
-const graph = readOkf(json);         // fails loudly on unsupported versions
-const problems = validateOkf(graph); // schema rules: tree, unique ids, …
+[**OKF v0.3**](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md)
+is an open spec for knowledge as **a folder of Markdown files with YAML
+front matter**: every file with a `type` is a *concept*, links between files
+are the graph, and a root `index.md` carries the bundle metadata. No
+database, no proprietary schema — `git diff` works on your knowledge.
+
+Kiara speaks it both ways:
+
+```mermaid
+flowchart LR
+    docs["📝 raw docs<br/>Markdown · HTML"] -->|"kiara-index ./docs --okf"| bundle
+    other["🤖 any OKF producer<br/>(agents, connectors)"] --> bundle
+    bundle["📂 OKF bundle<br/>knowledge/"] -->|"kiara-index ./knowledge"| search["🔍 browser search"]
+    bundle -->|"kiara-mcp ./knowledge"| mcp["🤖 MCP search tool"]
+    bundle -->|"official OKF viewer"| viz["🕸️ interactive graph"]
 ```
 
-The search bundle is a **projection** of the graph — each paragraph row
-carries its file / heading / section / paragraph term layers — so the
-hierarchy you see in OKF is literally the index tree Kiara searches.
+**Write** — turn any docs folder into a spec-valid bundle:
+
+```bash
+npx kiara-index ./docs --okf knowledge --title "Acme docs"
+```
+
+```text
+knowledge/
+├── index.md              ← okf_version: "0.3", title, listing
+├── overview.md           ← was docs/index.md (index.md is reserved in OKF)
+├── payments.md           ← front matter gains type, title, description
+└── guide/
+    ├── index.md          ← per-folder listing
+    └── setup.md          ← links rewritten to bundle paths
+```
+
+Front matter is **only ever added to, never rewritten** (`type: Document`,
+`title`, `description`, `x-kiara-source` when a file moved), HTML pages are
+converted to Markdown, links are rewritten to the new paths, and nothing is
+stemmed or normalized — it stays a human-readable bundle. Re-running
+regenerates the folder but keeps the root `index.md` front matter you edited;
+Kiara refuses to overwrite any folder it didn't generate.
+
+**Read** — point either CLI at an OKF bundle and it's detected automatically:
+
+```bash
+npx kiara-index ./knowledge           # browser search over any OKF bundle
+npx kiara-mcp ./knowledge             # MCP search over any OKF bundle
+```
+
+Every concept is indexed. MCP results surface each concept's `type`,
+`title` and `description`, any front-matter key can become a filter
+(`--field type:text`), and path fields such as `resource`,
+`sources[].resource` and `executor.resource` become graph links. Tested against all four sample
+bundles published in the OKF repo.
+
+**Visualize** — use the official OKF viewer, which works on Kiara's output
+unchanged:
+
+```bash
+git clone https://github.com/open-knowledge-format/open-knowledge-format
+cd open-knowledge-format && pip install -e .
+python -m reference_agent visualize --bundle /path/to/knowledge
+```
+
+From JS:
+
+```ts
+import { loadKnowledgeSource, readOkfBundle, writeOkfBundle } from "@kapoorlabs/kiara-site-search";
+
+const source = await loadKnowledgeSource("./docs");   // docs dir or OKF bundle
+await writeOkfBundle(source.documents, "knowledge", { title: "Acme docs" });
+const bundle = await readOkfBundle("knowledge");      // { meta, concepts, warnings }
+```
 
 ## 🤖 Give your agent search (MCP)
 
 `kiara-mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io)
 server: any MCP client — Claude Desktop, an orchestrator agent, your own
-tooling — can search your docs as a tool. Point it at a directory or an
-existing `*.okf.json`:
+tooling — can search your docs as a tool. Point it at a docs directory or an
+OKF bundle:
 
 ```bash
-kiara-mcp ./docs                       # docs mode: generates knowledge-graph.okf.json
-kiara-mcp knowledge-graph.okf.json     # OKF mode: reuse an existing graph
+kiara-mcp ./docs                       # raw Markdown / HTML docs
+kiara-mcp ./knowledge                  # an OKF bundle (auto-detected)
+kiara-mcp ./docs --okf-out knowledge   # also write the docs as an OKF bundle
 ```
 
 ```mermaid
@@ -162,8 +227,8 @@ links to other docs — without re-reading anything. Three tools over stdio:
 
 | Tool | Input | Returns |
 | --- | --- | --- |
-| `search` | `{ query, limit? }` | Top files: `filename`, `paragraphMatch` (best first), `fileContent` |
-| `list_documents` | `{}` | Every indexed document: path, title, paragraph texts |
+| `search` | `{ query, limit? }` | Top files: `filename`, `title`, `type`, `description`, `paragraphMatch` (best first), `fileContent` |
+| `list_documents` | `{}` | Every indexed document: path, title, type, description, paragraph texts |
 | `get_document` | `{ path }` | Full text of one document |
 
 Wire it into an MCP client config, e.g. Claude Desktop:
@@ -204,7 +269,9 @@ Invalid filters come back as `result.error` (a Kiara validation error)
 instead of throwing — safe to call from UI code.
 
 Graph and pipeline APIs are exported too: `buildGraph(docs, opts)`,
-`bundleFromOkf(graph, opts)`, `normalizeText()`, `normalizeQuery()`.
+`bundleFromGraph(graph, opts)`, `normalizeText()`, `normalizeQuery()`, plus
+the OKF layer above (`readOkfBundle`, `writeOkfBundle`, `detectOkfBundle`,
+`loadKnowledgeSource`).
 
 ## How a query becomes an answer
 
@@ -244,7 +311,8 @@ pass `{ embed: null }` for pure keyword ordering.
 | Zero backend | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Typos forgiven | ✅ one-edit per layer | partial | fuzzy (no layers) | ✅ | ✅ |
 | Synonym-aware | ✅ built-in thesaurus | DIY | ❌ | partial | ✅ |
-| Knowledge graph output (OKF) | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Knowledge graph (hierarchy + links) | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Open Knowledge Format in/out | ✅ | ❌ | ❌ | ❌ | ❌ |
 | MCP server for AI agents | ✅ | ❌ | ❌ | ❌ | ❌ |
 | Private by construction | ✅ | ✅ | ✅ | ✅ | ❌ |
 | Structured filters | ✅ filter-first | DIY | ❌ | partial | ✅ |
@@ -280,14 +348,24 @@ exact, typo-tolerant, filterable matches more than deep semantic recall.
 embedding service or kiara-rag), or server-rendered apps that already run a
 database.
 
-## Migrating from v0.1
+## Migrating
+
+**From 0.2 / 0.3 (`*.okf.json`)** — the home-grown JSON graph format is
+gone; OKF now means the open [OKF v0.3](https://github.com/open-knowledge-format/open-knowledge-format)
+folder format. Delete old `knowledge-graph.okf.json` files and point the
+tools at your docs (or at a bundle written with `--okf <dir>`). `--okf` now
+takes a **directory** and is opt-in; `kiara-mcp` writes nothing to disk unless
+you pass `--okf-out <dir>`. `readOkf` / `validateOkf` / `bundleFromOkf`
+became `readOkfBundle` / `validateGraph` / `bundleFromGraph`.
+
+**From 0.1:**
 
 | What | v0.1 | v0.2+ |
 |---|---|---|
 | CLI | `kiara-index <dir> -o out.json` | unchanged; new `--okf`, `--stopwords`, `--synonyms`, `--graph-depth`, `--no-normalize` |
-| Bundle rows | raw text terms | pipeline-normalized terms (+ `meta` marker; opt out with `--no-normalize`); the OKF graph keeps raw terms (spec v1.1) |
+| Bundle rows | raw text terms | pipeline-normalized terms (+ `meta` marker; opt out with `--no-normalize`) |
 | `<kiara-search>` | results + `<mark>` | unchanged contract + `breadcrumb` line |
-| JS API | `indexDocuments`, `createSiteSearch` | unchanged signatures + `buildGraph`, `readOkf`, `validateOkf`, `normalizeText`, `normalizeQuery` |
+| JS API | `indexDocuments`, `createSiteSearch` | unchanged signatures + graph, OKF and pipeline exports |
 
 A v0.1 element served a v2 bundle fails loudly with a version-mismatch error
 rather than silently mis-searching — refresh the element.
@@ -303,7 +381,7 @@ npm run demo      # build + index demo/docs + vite build + serve on :4173
 ```
 
 See [PLAN.md](./PLAN.md) for the roadmap,
-[PIPELINE-PLAN.md](./PIPELINE-PLAN.md) for the v0.2 knowledge-graph design,
+[PIPELINE-PLAN.md](./PIPELINE-PLAN.md) for the knowledge-graph pipeline design,
 and [EVALUATION.md](./EVALUATION.md) in the sibling
 [kiara-rag](https://github.com/kapoorlabs/kiara-rag) repo for the measured
 retrieval-quality methodology this toolkit inherits.

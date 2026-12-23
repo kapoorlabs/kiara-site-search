@@ -87,12 +87,19 @@ describe("resolveLink", () => {
     expect(resolveLink("my%20payments.md", "guide/index.md", corpus)).toEqual({ path: "guide/my payments.md" });
   });
 
-  it("returns null for external, absolute and anchor-only links", () => {
+  it("returns null for external and anchor-only links", () => {
     expect(resolveLink("https://example.com/x.md", "guide/index.md", corpus)).toBeNull();
     expect(resolveLink("mailto:x@example.com", "guide/index.md", corpus)).toBeNull();
     expect(resolveLink("//cdn.example.com/x.md", "guide/index.md", corpus)).toBeNull();
-    expect(resolveLink("/guide/payments.md", "guide/index.md", corpus)).toBeNull();
     expect(resolveLink("#windows", "guide/index.md", corpus)).toBeNull();
+  });
+
+  it("resolves /-rooted links from the corpus root (OKF §6)", () => {
+    expect(resolveLink("/guide/payments.md", "guide/index.md", corpus)).toEqual({ path: "guide/payments.md" });
+  });
+
+  it("treats links that climb above the root as external", () => {
+    expect(resolveLink("../../guide/payments.md", "guide/index.md", corpus)).toBeNull();
   });
 
   it("returns null for self-links, with or without a fragment", () => {

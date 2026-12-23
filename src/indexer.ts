@@ -1,5 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
-import { extname, join, relative } from "node:path";
+import { extname, join, relative, resolve } from "node:path";
 import { htmlTitle, htmlToText } from "./html.js";
 import { markdownToSections, markdownTitle, parseFrontMatter, slugify } from "./markdown.js";
 import type { FieldSpec, SearchRow, SiteSearchBundle } from "./types.js";
@@ -24,8 +24,10 @@ const IGNORED_DIRECTORIES = new Set(["node_modules", "dist", "demo-dist"]);
 export async function loadSiteDocuments(
   dir: string,
   extensions: readonly string[] = DEFAULT_EXTENSIONS,
+  options: { readonly exclude?: readonly string[] } = {},
 ): Promise<IndexDocument[]> {
-  const files = await walk(dir, extensions);
+  const excluded = new Set((options.exclude ?? []).map((path) => resolve(path)));
+  const files = await walk(dir, extensions, excluded);
   return Promise.all(
     files.map(async (file) => ({
       path: relative(dir, file).split("\\").join("/"),
@@ -109,13 +111,18 @@ export function humanizeBasename(path: string): string {
   return base.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
 }
 
-async function walk(dir: string, extensions: readonly string[]): Promise<string[]> {
+async function walk(
+  dir: string,
+  extensions: readonly string[],
+  excluded: ReadonlySet<string> = new Set(),
+): Promise<string[]> {
   const files: string[] = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     if (entry.name.startsWith(".") || IGNORED_DIRECTORIES.has(entry.name)) continue;
     const full = join(dir, entry.name);
+    if (excluded.has(resolve(full))) continue;
     if (entry.isDirectory()) {
-      files.push(...(await walk(full, extensions)));
+      files.push(...(await walk(full, extensions, excluded)));
     } else if (extensions.includes(extname(entry.name).toLowerCase())) {
       files.push(full);
     }

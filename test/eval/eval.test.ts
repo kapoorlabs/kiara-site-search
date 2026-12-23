@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { loadSiteDocuments, indexDocuments } from "../../src/indexer.js";
 import { buildGraph } from "../../src/graph/builder.js";
-import { bundleFromOkf } from "../../src/graph/project.js";
+import { bundleFromGraph } from "../../src/graph/project.js";
 import { createSiteSearch } from "../../src/searcher.js";
 import { DEFAULT_STOPWORDS } from "../../src/pipeline/stopwords.js";
 import { DEFAULT_SYNONYM_GROUPS } from "../../src/pipeline/synonyms.js";
@@ -16,7 +16,7 @@ const DEMO_DOCS_DIR = fileURLToPath(new URL("../../demo/docs", import.meta.url))
 
 /** Mirrors the CLI's default path: the projected bundle carries the pipeline meta. */
 function buildV2Bundle(docs: Parameters<typeof buildGraph>[0]) {
-  return bundleFromOkf(buildGraph(docs), {
+  return bundleFromGraph(buildGraph(docs), {
     meta: buildPipelineMeta(DEFAULT_STOPWORDS, DEFAULT_SYNONYM_GROUPS),
   });
 }

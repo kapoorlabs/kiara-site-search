@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -34,9 +34,11 @@ Tracking numbers are emailed after dispatch.
 `;
 
 let root: string | undefined;
+const roots: string[] = [];
 
 function makeDocsRoot(): string {
   root = mkdtempSync(join(tmpdir(), "kiara-mcp-test-"));
+  roots.push(root);
   const docs = join(root, "docs");
   mkdirSync(docs, { recursive: true });
   writeFileSync(join(docs, "payments.md"), PAYMENTS_MD);
@@ -45,7 +47,7 @@ function makeDocsRoot(): string {
 }
 
 afterAll(() => {
-  if (root) rmSync(root, { recursive: true, force: true });
+  for (const dir of roots) rmSync(dir, { recursive: true, force: true });
 });
 
 /** Spin up the server in-process and connect it to a client over memory. */
@@ -64,7 +66,7 @@ function parsePayload(result: CallToolResult): any {
 
 describe("kiara mcp server", () => {
   it("reports the server version", () => {
-    expect(MCP_SERVER_VERSION).toBe("0.3.0");
+    expect(MCP_SERVER_VERSION).toBe("0.4.0");
   });
 
   it("throws for a missing target", async () => {
@@ -73,7 +75,7 @@ describe("kiara mcp server", () => {
     );
   });
 
-  it("indexes a docs directory, writes OKF, and answers searches", async () => {
+  it("indexes a docs directory and answers searches", async () => {
     const docs = makeDocsRoot();
     const client = await connectServer(docs);
 
@@ -93,10 +95,10 @@ describe("kiara mcp server", () => {
     expect(Array.isArray(search.results[0].paragraphMatch)).toBe(true);
     expect(search.results[0].paragraphMatch.length).toBeGreaterThan(0);
     expect(search.results[0].fileContent).toContain("credit card");
+    expect(search.results[0].title).toBe("Payments Guide");
 
-    // The OKF artifact was generated at startup next to the session cwd.
-    const okf = JSON.parse(readFileSync(join(root!, "knowledge-graph.okf.json"), "utf8"));
-    expect(okf.okf).toBe("1.1");
+    // Nothing is written to disk unless --okf-out is given.
+    expect(existsSync(join(root!, "knowledge"))).toBe(false);
   });
 
   it("groups matched paragraphs per file with the whole file content", async () => {
@@ -158,24 +160,49 @@ describe("kiara mcp server", () => {
     expect((missing.content?.[0] as any).text).toContain("document not found");
   });
 
-  it("serves an existing OKF graph without re-generating it", async () => {
+  it("writes an OKF bundle with okfOut and serves it as a bundle", async () => {
     const docs = makeDocsRoot();
-    await connectServer(docs); // generates knowledge-graph.okf.json in root
-    const okfPath = join(root!, "knowledge-graph.okf.json");
-    expect(readFileSync(okfPath, "utf8")).toContain("\"okf\": \"1.1\"");
+    const log: string[] = [];
+    await connectServer(docs, { okfOut: "knowledge", log: (message: string) => log.push(message) });
+    const bundleDir = join(root!, "knowledge");
+    expect(readFileSync(join(bundleDir, "index.md"), "utf8")).toContain('okf_version: "0.3"');
+    const concept = readFileSync(join(bundleDir, "payments.md"), "utf8");
+    expect(concept).toMatch(/^---\ntitle: Payments Guide\ntype: Document\n/);
+    expect(log.some((line) => line.includes("wrote OKF bundle"))).toBe(true);
 
-    const client = await connectServer(okfPath);
+    const client = await connectServer(bundleDir);
     const search = parsePayload(
       (await client.callTool({ name: "search", arguments: { query: "tracking" } })) as CallToolResult,
     );
     expect(search.results[0]?.filename ?? "").toBe("shipping.md");
+    expect(search.results[0].type).toBe("Document");
+    // fileContent is the concept file itself, front matter included.
+    expect(search.results[0].fileContent).toContain("type: Document");
+
+    const listed = parsePayload((await client.callTool({ name: "list_documents", arguments: {} })) as CallToolResult);
+    expect(listed.documents.map((doc: any) => doc.path).sort()).toEqual(["payments.md", "shipping.md"]);
+  });
+
+  it("refuses okfOut when the target is already an OKF bundle", async () => {
+    const docs = makeDocsRoot();
+    await connectServer(docs, { okfOut: "bundle-a" });
+    await expect(
+      createKiaraMcpServer({ target: join(root!, "bundle-a"), cwd: root, okfOut: "bundle-b" }),
+    ).rejects.toThrow(/already an OKF bundle/);
+  });
+
+  it("explains the move away from .okf.json graph files", async () => {
+    makeDocsRoot();
+    const legacy = join(root!, "knowledge-graph.okf.json");
+    writeFileSync(legacy, "{}");
+    await expect(createKiaraMcpServer({ target: legacy })).rejects.toThrow(/directory bundle/);
   });
 
   it("caps fileContent with maxFileChars in docs mode", async () => {
     const docs = makeDocsRoot();
     // 120 chars keeps the front matter + H1 + first paragraph intact, so the
     // doc still has a searchable leaf row while the cap is observable.
-    const client = await connectServer(docs, { maxFileChars: 120, okfOut: "capped.okf.json" });
+    const client = await connectServer(docs, { maxFileChars: 120 });
 
     const search = parsePayload(
       (await client.callTool({ name: "search", arguments: { query: "payments" } })) as CallToolResult,
@@ -191,7 +218,7 @@ describe("kiara mcp server", () => {
 
   it("includes leaf-section text in list_documents at section depth", async () => {
     const docs = makeDocsRoot();
-    const client = await connectServer(docs, { graphDepth: "section", okfOut: "sections.okf.json" });
+    const client = await connectServer(docs, { graphDepth: "section" });
     const payload = parsePayload((await client.callTool({ name: "list_documents", arguments: {} })) as CallToolResult);
     const payments = payload.documents.find((doc: any) => doc.path === "payments.md");
     expect(payments.paragraphs.length).toBeGreaterThan(0);
@@ -213,7 +240,7 @@ describe("kiara mcp server", () => {
             .join("\n"),
       );
     }
-    const client = await connectServer(docs, { rowPool: 2, okfOut: "pooled.okf.json" });
+    const client = await connectServer(docs, { rowPool: 2 });
 
     const search = parsePayload(
       (await client.callTool({ name: "search", arguments: { query: "alpha", limit: 5 } })) as CallToolResult,
@@ -226,7 +253,7 @@ describe("kiara mcp server", () => {
 
   it("honors raw-token indexing with normalize: false", async () => {
     const docs = makeDocsRoot();
-    const client = await connectServer(docs, { normalize: false, okfOut: "raw.okf.json" });
+    const client = await connectServer(docs, { normalize: false });
     // With the pipeline off, "failure" no longer maps to "fail" — the
     // payments doc should not surface for the synonym-only query.
     const search = parsePayload(

@@ -8,19 +8,20 @@ const USAGE = `kiara-mcp — local MCP server exposing Kiara knowledge-graph sea
 Usage:
   kiara-mcp <target> [options]
 
-The target is either a docs directory (an OKF knowledge graph is generated at
-startup and written to --okf-out) or an existing *.okf.json graph file.
+The target is a docs directory (Markdown/HTML) or an Open Knowledge Format
+(OKF v0.3) bundle directory — detected automatically. Both are indexed in
+memory at startup; nothing is written unless you pass --okf-out.
 
 Options:
   --stopwords <file>   Stop-word list file — replaces the built-in Snowball list
   --synonyms <file>    Synonym file — replaces the built-in seed
   --no-normalize       Index raw tokens: skip stop-word removal, stemming and
-                       synonyms (applies when the OKF is projected onto the index)
+                       synonyms
   --graph-depth <d>    Deepest graph node: paragraph | section (default: paragraph)
   --base-url <prefix>  Prefix for page URLs, e.g. "/docs/" (docs mode)
   --field name:type    Extra structured field from front matter; type is
                        text | number | boolean (repeatable)
-  --okf-out <file>     OKF output path for docs mode (default: knowledge-graph.okf.json)
+  --okf-out <dir>      Also write the docs as an OKF bundle directory (docs mode)
   --max-file-chars <n> Truncate indexed file content to n characters (default: off)
   --row-pool <n>       Row pool per search call (default: 200; raised automatically
                        when one file crowds out the requested result count)
@@ -28,7 +29,7 @@ Options:
 
 Tools exposed to the MCP client:
   search { query, limit? }    Top files with matched paragraphs + full file content
-  list_documents {}           Every indexed document (path, title, paragraphs)
+  list_documents {}           Every indexed document (path, title, type, paragraphs)
   get_document { path }       Full text of one document
 
 Example MCP client config (e.g. Claude Desktop):
@@ -116,7 +117,7 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
     process.stderr.write(USAGE);
     process.exit(0);
   }
-  if (!options.target) fail("Missing <target> argument (docs directory or *.okf.json file)");
+  if (!options.target) fail("Missing <target> argument (docs directory or OKF bundle directory)");
   return options;
 }
 

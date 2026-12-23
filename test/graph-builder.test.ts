@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { parseMarkdownTree } from "../src/graph/markdown-tree.js";
 import { buildGraph, GRAPH_GENERATOR } from "../src/graph/builder.js";
-import { bundleFromOkf, CRUMB_SEPARATOR } from "../src/graph/project.js";
+import { bundleFromGraph, CRUMB_SEPARATOR } from "../src/graph/project.js";
 import { buildPipelineMeta } from "../src/pipeline/normalize.js";
 import { DEFAULT_STOPWORDS } from "../src/pipeline/stopwords.js";
 import { DEFAULT_SYNONYM_GROUPS } from "../src/pipeline/synonyms.js";
 import type { IndexDocument } from "../src/indexer.js";
-import type { OkfGraph, OkfNode } from "../src/graph/model.js";
+import type { KnowledgeGraph, GraphNode } from "../src/graph/model.js";
 
 const docs = (): IndexDocument[] => [
   {
@@ -52,7 +52,7 @@ title: Empty
   },
 ];
 
-const build = (overrides: Record<string, unknown> = {}): OkfGraph =>
+const build = (overrides: Record<string, unknown> = {}): KnowledgeGraph =>
   buildGraph(docs(), {
     baseUrl: "/docs/",
     rootLabel: "docs",
@@ -101,8 +101,8 @@ describe("parseMarkdownTree", () => {
 describe("buildGraph", () => {
   it("builds a root → document → heading → section → paragraph hierarchy", () => {
     const graph = build();
-    const byType = <T extends OkfNode["type"]>(type: T) =>
-      graph.nodes.filter((node): node is Extract<OkfNode, { type: T }> => node.type === type);
+    const byType = <T extends GraphNode["type"]>(type: T) =>
+      graph.nodes.filter((node): node is Extract<GraphNode, { type: T }> => node.type === type);
     expect(byType("root")).toHaveLength(1);
     expect(byType("document")).toHaveLength(4); // includes the empty doc
     expect(byType("heading").map((node) => node.text)).toEqual(["Payment Terms", "Exceptions"]);
@@ -126,7 +126,7 @@ describe("buildGraph", () => {
   it("derives file terms from the path and title", () => {
     const graph = build();
     const document = graph.nodes.find(
-      (node): node is Extract<OkfNode, { type: "document" }> => node.type === "document" && node.path === "guides/payments.md",
+      (node): node is Extract<GraphNode, { type: "document" }> => node.type === "document" && node.path === "guides/payments.md",
     ) as {
       terms: string[];
       title?: string;
@@ -152,7 +152,7 @@ describe("buildGraph", () => {
   it("coerces front-matter attrs per field specs", () => {
     const graph = build();
     const document = graph.nodes.find(
-      (node): node is Extract<OkfNode, { type: "document" }> => node.type === "document" && node.path === "guides/payments.md",
+      (node): node is Extract<GraphNode, { type: "document" }> => node.type === "document" && node.path === "guides/payments.md",
     ) as {
       attrs?: Record<string, unknown>;
     };
@@ -171,9 +171,9 @@ describe("buildGraph", () => {
   });
 });
 
-describe("bundleFromOkf", () => {
+describe("bundleFromGraph", () => {
   it("projects one row per paragraph leaf with layered terms", () => {
-    const bundle = bundleFromOkf(build());
+    const bundle = bundleFromGraph(build());
     expect(bundle.version).toBe(2);
     const rows = bundle.rows.filter((row) => row.path === "guides/payments.md");
     expect(rows).toHaveLength(3);
@@ -193,7 +193,7 @@ describe("bundleFromOkf", () => {
   });
 
   it("copies declared custom fields and skips arrays", () => {
-    const bundle = bundleFromOkf(build(), {
+    const bundle = bundleFromGraph(build(), {
       fields: [{ name: "version", type: "number" }],
     });
     const row = bundle.rows.find((item) => item.path === "guides/payments.md")!;
@@ -202,12 +202,12 @@ describe("bundleFromOkf", () => {
   });
 
   it("emits no rows for the empty document", () => {
-    const bundle = bundleFromOkf(build());
+    const bundle = bundleFromGraph(build());
     expect(bundle.rows.filter((row) => row.path === "empty.md")).toHaveLength(0);
   });
 
   it("embeds the pipeline handshake meta", () => {
-    const bundle = bundleFromOkf(build(), {
+    const bundle = bundleFromGraph(build(), {
       meta: buildPipelineMeta(DEFAULT_STOPWORDS, DEFAULT_SYNONYM_GROUPS),
     });
     expect(bundle.meta?.pipeline).toBe("kiara-normalize/1");
@@ -215,7 +215,7 @@ describe("bundleFromOkf", () => {
   });
 
   it("keeps section leaves as rows on depth-capped graphs", () => {
-    const bundle = bundleFromOkf(build({ graphDepth: "section" }));
+    const bundle = bundleFromGraph(build({ graphDepth: "section" }));
     const rows = bundle.rows.filter((row) => row.path === "guides/payments.md");
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((row) => row.paragraphTerms.length > 0)).toBe(true);

@@ -1,19 +1,19 @@
 /**
- * OKF — Open Knowledge Format (spec v1.1, see PIPELINE-PLAN.md §4).
- * A small JSON graph spec: docs directory → knowledge graph, with
- * `contains` edges forming a tree and `links_to` edges connecting documents.
- * Since v1.1 node `terms` hold raw tokens only — the normalization pipeline
- * applies when the graph is projected onto a search index, never here, so
- * OKF files stay human-readable and lexicon-independent.
+ * Internal knowledge graph — the in-memory structure kiara indexes.
+ * It is derived at load time from Markdown/HTML docs or from an OKF bundle
+ * (Open Knowledge Format v0.3, a directory of Markdown concepts — see
+ * src/okf/). It is never written to disk: OKF is the interchange format.
+ *
+ * Hierarchy: root → document → heading → section → paragraph via `contains`
+ * edges (a spanning tree), plus `links_to` edges between documents. Node
+ * `terms` hold raw tokens — the normalization pipeline applies when the graph
+ * is projected onto a search index.
  */
 
-/** OKF format version this package emits and reads. */
-export const OKF_VERSION = "1.1";
+/** Front-matter attribute values (arrays are stored as data, not filterable). */
+export type GraphAttrValue = string | number | boolean | string[];
 
-/** Front-matter attribute values (arrays are stored as data, not filterable in v1). */
-export type OkfAttrValue = string | number | boolean | string[];
-
-export type OkfNode =
+export type GraphNode =
   | { id: string; type: "root"; label: string }
   | {
       id: string;
@@ -24,7 +24,7 @@ export type OkfNode =
       terms: string[];
       title?: string;
       url?: string;
-      attrs?: Record<string, OkfAttrValue>;
+      attrs?: Record<string, GraphAttrValue>;
     }
   | {
       id: string;
@@ -50,15 +50,14 @@ export type OkfNode =
     }
   | { id: string; type: "paragraph"; text: string; terms: string[] };
 
-export type OkfEdge =
+export type GraphEdge =
   | { from: string; to: string; type: "contains" }
   | { from: string; to: string; type: "links_to"; via: string; anchor?: string };
 
-export interface OkfGraph {
-  okf: typeof OKF_VERSION;
+export interface KnowledgeGraph {
   generator: string;
   created: string;
   root: string;
-  nodes: OkfNode[];
-  edges: OkfEdge[];
+  nodes: GraphNode[];
+  edges: GraphEdge[];
 }

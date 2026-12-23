@@ -1,21 +1,15 @@
-import type { OkfEdge, OkfGraph, OkfNode } from "./model.js";
-import { OKF_VERSION } from "./model.js";
+import type { GraphEdge, KnowledgeGraph, GraphNode } from "./model.js";
 
 /**
- * Validate an OKF graph against the spec rules (§4). Returns one string per
+ * Validate the internal knowledge graph's structural invariants. Returns one string per
  * violation — an empty array means the graph is valid.
  */
-export function validateOkf(graph: unknown): string[] {
+export function validateGraph(graph: unknown): string[] {
   const errors: string[] = [];
   if (typeof graph !== "object" || graph === null) {
     return ["graph must be a JSON object"];
   }
-  const g = graph as Partial<OkfGraph>;
-  if (typeof g.okf !== "string" || !/^\d+\.\d+$/.test(g.okf)) {
-    errors.push(`"okf" must be a version string like "${OKF_VERSION}"`);
-  } else if (!g.okf.startsWith("1.")) {
-    errors.push(`unsupported OKF major version "${g.okf}" (this reader supports 1.x)`);
-  }
+  const g = graph as Partial<KnowledgeGraph>;
   if (typeof g.generator !== "string" || !g.generator) {
     errors.push('"generator" must be a non-empty string');
   }
@@ -30,11 +24,11 @@ export function validateOkf(graph: unknown): string[] {
   }
   if (!Array.isArray(g.nodes) || !Array.isArray(g.edges)) return errors;
 
-  const nodes = g.nodes as OkfNode[];
-  const edges = g.edges as OkfEdge[];
+  const nodes = g.nodes as GraphNode[];
+  const edges = g.edges as GraphEdge[];
   if (typeof g.root !== "string") errors.push('"root" must be a node id');
 
-  const byId = new Map<string, OkfNode>();
+  const byId = new Map<string, GraphNode>();
   for (const node of nodes) {
     if (!node || typeof node.id !== "string" || typeof node.type !== "string") {
       errors.push('every node needs string "id" and "type"');
@@ -101,77 +95,40 @@ export function validateOkf(graph: unknown): string[] {
   return errors;
 }
 
-/** Serialize deterministically: stable 2-space JSON plus trailing newline. */
-export function serializeOkf(graph: OkfGraph): string {
-  return `${JSON.stringify(graph, null, 2)}\n`;
-}
-
-/**
- * Parse and validate an OKF document. Accepts raw JSON text or an
- * already-parsed value; throws on invalid JSON, unsupported versions and
- * spec violations (the error lists every violation, not just the first).
- */
-export function readOkf(json: string | unknown): OkfGraph {
-  let value: unknown;
-  if (typeof json === "string") {
-    try {
-      value = JSON.parse(json);
-    } catch (error) {
-      throw new Error(`Invalid OKF: not parseable JSON (${(error as Error).message})`);
-    }
-  } else {
-    value = json;
-  }
-  if (typeof value === "object" && value !== null) {
-    const version = (value as { okf?: unknown }).okf;
-    if (typeof version === "string" && !version.startsWith("1.")) {
-      throw new Error(
-        `Unsupported OKF version "${version}" — this reader supports 1.x. ` +
-          "Upgrade kiara-site-search, or re-generate the graph.",
-      );
-    }
-  }
-  const errors = validateOkf(value);
-  if (errors.length > 0) {
-    throw new Error(`Invalid OKF graph:\n- ${errors.join("\n- ")}`);
-  }
-  return value as OkfGraph;
-}
-
 /**
  * Accumulates graph content with sequential ids `n1…nN` in insertion order
  * (the deterministic walk order the spec requires).
  */
-export class OkfBuilder {
-  readonly nodes: OkfNode[] = [];
-  readonly edges: OkfEdge[] = [];
+export class GraphBuilder {
+  readonly nodes: GraphNode[] = [];
+  readonly edges: GraphEdge[] = [];
 
   private nextId = 1;
 
-  private add(node: OkfNode): string {
+  private add(node: GraphNode): string {
     const id = `n${this.nextId++}`;
     this.nodes.push({ ...node, id });
     return id;
   }
 
   addRoot(label: string): string {
-    return this.add({ type: "root", label } as OkfNode);
+    return this.add({ type: "root", label } as GraphNode);
   }
 
-  addDocument(node: Omit<Extract<OkfNode, { type: "document" }>, "id" | "type">): string {
-    return this.add({ type: "document", ...node } as OkfNode);
+  addDocument(node: Omit<Extract<GraphNode, { type: "document" }>, "id" | "type">): string {
+    return this.add({ type: "document", ...node } as GraphNode);
   }
 
-  addHeading(node: Omit<Extract<OkfNode, { type: "heading" }>, "id" | "type">): string {
-    return this.add({ type: "heading", ...node } as OkfNode);
+  addHeading(node: Omit<Extract<GraphNode, { type: "heading" }>, "id" | "type">): string {
+    return this.add({ type: "heading", ...node } as GraphNode);
   }
 
-  addSection(node: Omit<Extract<OkfNode, { type: "section" }>, "id" | "type">): string {
-    return this.add({ type: "section", ...node } as OkfNode);
+  addSection(node: Omit<Extract<GraphNode, { type: "section" }>, "id" | "type">): string {
+    return this.add({ type: "section", ...node } as GraphNode);
   }
 
-  addParagraph(node: Omit<Extract<OkfNode, { type: "paragraph" }>, "id" | "type">): string {
-    return this.add({ type: "paragraph", ...node } as OkfNode);
+  addParagraph(node: Omit<Extract<GraphNode, { type: "paragraph" }>, "id" | "type">): string {
+    return this.add({ type: "paragraph", ...node } as GraphNode);
   }
 
   addContains(from: string, to: string): void {
@@ -187,20 +144,19 @@ export class OkfBuilder {
   }
 
   /** Assemble and validate; throws if the accumulated graph is invalid. */
-  build(generator: string, created = new Date().toISOString()): OkfGraph {
+  build(generator: string, created = new Date().toISOString()): KnowledgeGraph {
     const root = this.nodes.find((node) => node.type === "root");
-    if (!root) throw new Error("OkfBuilder.build(): no root node was added");
-    const graph: OkfGraph = {
-      okf: OKF_VERSION,
+    if (!root) throw new Error("GraphBuilder.build(): no root node was added");
+    const graph: KnowledgeGraph = {
       generator,
       created,
       root: root.id,
       nodes: this.nodes,
       edges: this.edges,
     };
-    const errors = validateOkf(graph);
+    const errors = validateGraph(graph);
     if (errors.length > 0) {
-      throw new Error(`OkfBuilder produced an invalid graph:\n- ${errors.join("\n- ")}`);
+      throw new Error(`GraphBuilder produced an invalid graph:\n- ${errors.join("\n- ")}`);
     }
     return graph;
   }

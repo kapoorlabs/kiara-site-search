@@ -1,17 +1,14 @@
 /**
- * Bundle projection (plan §7, D4): OKF graph → search-index.json.
+ * Bundle projection (plan §7, D4): knowledge graph → search-index.json.
  * Reads ONLY the graph — one row per hierarchy leaf (paragraph, or section
  * on depth-capped graphs); the layer fields re-create the document tree
- * inside kiara's internal index. Since the OKF v1.1 terms contract the
- * normalization pipeline lives HERE: node terms are raw tokens, normalized
- * per node at projection time, driven by the bundle meta.
+ * inside kiara's internal index. The normalization pipeline lives HERE:
+ * node terms are raw tokens, normalized per node at projection time, driven
+ * by the bundle meta — source docs and OKF bundles stay human-readable.
  */
 import type { FieldSpec, SearchRowV2, SiteSearchBundleV2 } from "../types.js";
 import { normalizeText, readPipelineMeta, type PipelineMeta } from "../pipeline/normalize.js";
-import type { OkfGraph, OkfNode } from "./model.js";
-
-/** Graphs from these generators carry pre-normalized terms (pre-1.1 contract). */
-const LEGACY_GENERATOR = /^kiara-site-search\/0\.[0-2]\./;
+import type { KnowledgeGraph, GraphNode } from "./model.js";
 
 export interface ProjectOptions {
   /** Custom filterable front-matter fields (as declared to the CLI). */
@@ -23,19 +20,11 @@ export interface ProjectOptions {
 /** Separator joining crumb labels in the row's `crumbs` field. */
 export const CRUMB_SEPARATOR = "\u001f";
 
-export function bundleFromOkf(
-  graph: OkfGraph,
+export function bundleFromGraph(
+  graph: KnowledgeGraph,
   options: ProjectOptions = {},
 ): SiteSearchBundleV2 {
-  if (LEGACY_GENERATOR.test(graph.generator)) {
-    throw new Error(
-      `Unsupported OKF graph: generator "${graph.generator}" predates the v1.1 terms contract ` +
-        "(node terms used to be pipeline-normalized; since 0.3 they are raw tokens). " +
-        "Re-run kiara-index to regenerate the OKF and the search bundle.",
-    );
-  }
-
-  const nodes = new Map<string, OkfNode>();
+  const nodes = new Map<string, GraphNode>();
   for (const node of graph.nodes) nodes.set(node.id, node);
 
   const children = new Map<string, string[]>();
@@ -51,7 +40,7 @@ export function bundleFromOkf(
     (node) => node.type !== "root" && !hasChildren(node.id),
   );
 
-  // Projection-time pipeline: OKF node terms are raw tokens, so the
+  // Projection-time pipeline: graph node terms are raw tokens, so the
   // normalization pipeline (stop-words → stem → synonyms) applies HERE,
   // per node, driven by the bundle meta. Without meta the built-in default
   // lexicons apply; raw meta uses the stored terms verbatim.
@@ -69,7 +58,7 @@ export function bundleFromOkf(
     if (leaf.type === "document") continue; // empty documents resolve links but carry no rows
 
     // Walk leaf → root collecting the lineage.
-    const lineage: OkfNode[] = [];
+    const lineage: GraphNode[] = [];
     for (let cursor: string | undefined = leaf.id; cursor; cursor = parentOf.get(cursor)) {
       const node = nodes.get(cursor);
       if (!node) break;
@@ -78,7 +67,7 @@ export function bundleFromOkf(
     const document = lineage.find((node) => node.type === "document");
     if (!document || document.type !== "document") continue;
 
-    const headings = lineage.filter((node): node is Extract<OkfNode, { type: "heading" }> => node.type === "heading");
+    const headings = lineage.filter((node): node is Extract<GraphNode, { type: "heading" }> => node.type === "heading");
     const section = lineage.find((node) => node.type === "section");
     const anchor =
       leaf.type === "heading" ? leaf.anchor : headings[headings.length - 1]?.anchor;
@@ -121,13 +110,16 @@ export function bundleFromOkf(
 
 /** Copy declared front-matter attrs onto the row as filterable fields. */
 function customFields(
-  document: Extract<OkfNode, { type: "document" }>,
+  document: Extract<GraphNode, { type: "document" }>,
   fields: readonly FieldSpec[],
 ): Record<string, string | number | boolean> {
   const values: Record<string, string | number | boolean> = {};
   if (!document.attrs) return values;
+  const byLowerKey = new Map(
+    Object.entries(document.attrs).map(([key, value]) => [key.toLowerCase(), value]),
+  );
   for (const spec of fields) {
-    const value = document.attrs[spec.name.toLowerCase()];
+    const value = byLowerKey.get(spec.name.toLowerCase());
     if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
       values[spec.name] = value;
     }

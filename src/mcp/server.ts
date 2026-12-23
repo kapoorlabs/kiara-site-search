@@ -1,28 +1,31 @@
 /**
  * kiara-mcp — local MCP server exposing a Kiara knowledge-graph search.
  *
- * Startup takes either a docs directory (an OKF knowledge graph is generated
- * at startup and written to --okf-out) or an existing *.okf.json graph, then
- * serves three tools over stdio:
+ * Startup takes a docs directory (Markdown/HTML) or an Open Knowledge Format
+ * (OKF v0.3) bundle directory — auto-detected — builds an in-memory knowledge
+ * graph and search index, and serves three tools over stdio:
  *   - search: top-N files, each with its matched paragraphs (best first) and
  *     the whole file content — an orchestrator agent gets the paragraph hit
  *     plus enough context to follow links to other files or sections
- *   - list_documents: every document in the graph (path, title, paragraphs)
+ *   - list_documents: every document in the graph (path, title, type,
+ *     description, paragraphs)
  *   - get_document: the full text of one document
  *
- * Server code never writes to stdout — stdout is the MCP protocol channel.
+ * In docs mode the server can also write the docs as an OKF bundle
+ * (--okf-out <dir>). Server code never writes to stdout — stdout is the MCP
+ * protocol channel; diagnostics go to stderr.
  */
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, resolve, sep } from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { resolve, sep } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { loadSiteDocuments } from "../indexer.js";
 import { buildGraph, GRAPH_GENERATOR, type GraphDepth } from "../graph/builder.js";
-import { bundleFromOkf } from "../graph/project.js";
-import { readOkf } from "../graph/okf.js";
-import type { OkfGraph, OkfNode } from "../graph/model.js";
+import { bundleFromGraph } from "../graph/project.js";
+import { loadKnowledgeSource } from "../okf/source.js";
+import { writeOkfBundle } from "../okf/writer.js";
+import type { KnowledgeGraph, GraphNode } from "../graph/model.js";
 import { parseStopwordFile, DEFAULT_STOPWORDS } from "../pipeline/stopwords.js";
 import { parseSynonymFile, DEFAULT_SYNONYM_GROUPS } from "../pipeline/synonyms.js";
 import type { SynonymGroup } from "../pipeline/synonyms.js";
@@ -32,10 +35,10 @@ import { createSiteSearch } from "../searcher.js";
 import type { FieldSpec, ScoredSearchRowV2, SiteSearchBundleV2 } from "../types.js";
 
 /** Server version reported during the MCP initialize handshake. */
-export const MCP_SERVER_VERSION = "0.3.0";
+export const MCP_SERVER_VERSION = "0.4.0";
 
 export interface KiaraMcpOptions {
-  /** Docs directory (docs mode) or an existing `*.okf.json` graph (OKF mode). */
+  /** Docs directory (docs mode) or an OKF v0.3 bundle directory (OKF mode). */
   readonly target: string;
   /** Stop-word list file — replaces the built-in Snowball list. */
   readonly stopwordsFile?: string | null;
@@ -49,7 +52,7 @@ export interface KiaraMcpOptions {
   readonly baseUrl?: string;
   /** Extra structured front-matter fields (docs mode). */
   readonly fields?: readonly FieldSpec[];
-  /** OKF output path in docs mode (default "knowledge-graph.okf.json" in cwd). */
+  /** Write the docs as an OKF bundle to this directory (docs mode; default: off). */
   readonly okfOut?: string | null;
   /** Truncate indexed file content to this many characters (default: off). */
   readonly maxFileChars?: number;
@@ -57,14 +60,16 @@ export interface KiaraMcpOptions {
   readonly rowPool?: number;
   /** Base directory for resolving relative paths (default: process.cwd()). */
   readonly cwd?: string;
+  /** Diagnostics sink (default: stderr — never stdout, the protocol channel). */
+  readonly log?: (message: string) => void;
 }
 
 /** The indexed state the MCP tools operate on. */
 interface KiaraIndex {
-  readonly graph: OkfGraph;
+  readonly graph: KnowledgeGraph;
   readonly bundle: SiteSearchBundleV2;
   readonly searcher: ReturnType<typeof createSiteSearch>;
-  /** Docs root when the graph was built from a directory (enables raw file reads). */
+  /** Root directory of the docs or bundle (raw file reads). */
   readonly docsRoot: string | null;
   /** Char cap applied to file content — both indexed and returned to the LLM. */
   readonly maxFileChars?: number;
@@ -74,6 +79,9 @@ interface KiaraIndex {
 
 interface McpSearchHit {
   filename: string;
+  title?: string;
+  type?: string;
+  description?: string;
   paragraphMatch: string[];
   fileContent: string;
 }
@@ -84,57 +92,53 @@ interface McpSearchPayload {
   correctedKeywords?: Record<string, string>;
 }
 
-/** Build the OKF graph + search bundle from the startup options. */
+/** Build the knowledge graph + search bundle from the startup options. */
 async function buildIndex(options: KiaraMcpOptions): Promise<KiaraIndex> {
   const cwd = options.cwd ?? process.cwd();
-  const target = resolve(cwd, options.target);
-  if (!existsSync(target)) {
-    throw new Error(
-      `target not found: "${options.target}" — pass a docs directory or an *.okf.json file`,
-    );
-  }
-
-  let graph: OkfGraph;
-  let docsRoot: string | null = null;
+  const log = options.log ?? ((message: string) => process.stderr.write(`kiara-mcp: ${message}\n`));
+  const okfOut = options.okfOut ? resolve(cwd, options.okfOut) : null;
+  const source = await loadKnowledgeSource(options.target, {
+    cwd,
+    ...(okfOut ? { exclude: [okfOut] } : {}),
+  });
+  for (const warning of source.warnings) log(`warning: ${warning}`);
   const fields: readonly FieldSpec[] = options.fields ?? [];
 
-  if (statSync(target).isDirectory()) {
-    docsRoot = target;
-    const documents = await loadSiteDocuments(target);
-    const capped = options.maxFileChars
-      ? documents.map((doc) =>
-          doc.content.length > options.maxFileChars!
-            ? { ...doc, content: doc.content.slice(0, options.maxFileChars!) }
-            : doc,
-        )
-      : documents;
-    // Graphs are pipeline-free (OKF v1.1): terms hold raw tokens; the
-    // pipeline applies at projection, driven by the meta below.
-    graph = buildGraph(capped, {
-      baseUrl: options.baseUrl ?? "",
-      rootLabel: basename(target) || "docs",
-      fields,
-      graphDepth: options.graphDepth ?? "paragraph",
-      generator: GRAPH_GENERATOR,
-    });
-    const okfPath = resolve(cwd, options.okfOut ?? "knowledge-graph.okf.json");
-    mkdirSync(dirname(okfPath), { recursive: true });
-    writeFileSync(okfPath, `${JSON.stringify(graph, null, 2)}\n`);
-  } else {
-    if (!target.endsWith(".okf.json")) {
-      throw new Error(
-        `unsupported target "${options.target}" — pass a docs directory or an *.okf.json file`,
-      );
+  if (okfOut) {
+    if (source.mode === "okf") {
+      throw new Error(`--okf-out: "${options.target}" is already an OKF bundle`);
     }
-    graph = readOkf(readFileSync(target, "utf8"));
+    const written = await writeOkfBundle(source.documents, okfOut, {
+      sourceDir: source.root,
+      title: source.label,
+    });
+    for (const warning of written.warnings) log(`warning: ${warning}`);
+    log(`wrote OKF bundle: ${written.conceptCount} concepts -> ${written.outDir}`);
   }
 
-  const bundle = bundleFromOkf(graph, { fields, meta: buildPipelineMetaFrom(options) });
+  const capped = options.maxFileChars
+    ? source.documents.map((doc) =>
+        doc.content.length > options.maxFileChars!
+          ? { ...doc, content: doc.content.slice(0, options.maxFileChars!) }
+          : doc,
+      )
+    : source.documents;
+  // Graphs are pipeline-free: terms hold raw tokens; the normalization
+  // pipeline applies at projection, driven by the meta below.
+  const graph = buildGraph(capped, {
+    baseUrl: options.baseUrl ?? "",
+    rootLabel: source.label,
+    fields,
+    graphDepth: options.graphDepth ?? "paragraph",
+    generator: GRAPH_GENERATOR,
+  });
+
+  const bundle = bundleFromGraph(graph, { fields, meta: buildPipelineMetaFrom(options) });
   return {
     graph,
     bundle,
     searcher: createSiteSearch(bundle),
-    docsRoot,
+    docsRoot: source.root,
     maxFileChars: options.maxFileChars,
     rowPool: options.rowPool,
   };
@@ -205,7 +209,7 @@ async function runSearch(
   let outcome = await index.searcher.search(query, { limit: pool });
   if (outcome.error) throw outcome.error;
 
-  // The server only ever projects v2 bundles (bundleFromOkf), so rows are v2.
+  // The server only ever projects v2 bundles (bundleFromGraph), so rows are v2.
   let rows = outcome.results as readonly ScoredSearchRowV2[];
   let hits = groupByFile(rows);
 
@@ -226,6 +230,7 @@ async function runSearch(
     query,
     results: hits.slice(0, limit).map((hit) => ({
       filename: hit.path,
+      ...documentFacts(index.graph, hit.path),
       paragraphMatch: hit.paragraphs,
       fileContent: fileContentFor(index, hit.path),
     })),
@@ -236,10 +241,30 @@ async function runSearch(
   return payload;
 }
 
+/** Title, OKF `type` and `description` of a document, when known. */
+function documentFacts(
+  graph: KnowledgeGraph,
+  path: string,
+): { title?: string; type?: string; description?: string } {
+  const node = graph.nodes.find((candidate) => isNodeType(candidate, "document") && candidate.path === path);
+  if (!node || !isNodeType(node, "document")) return {};
+  const attr = (key: string) => {
+    const value = node.attrs?.[key];
+    return typeof value === "string" && value.trim() ? value : undefined;
+  };
+  const type = attr("type");
+  const description = attr("description");
+  return {
+    ...(node.title ? { title: node.title } : {}),
+    ...(type ? { type } : {}),
+    ...(description ? { description } : {}),
+  };
+}
+
 /**
- * Full content of an indexed document: the original file in docs mode, a
- * reconstruction from the OKF graph otherwise (no front matter; HTML docs
- * yield their extracted text). Disk reads honor the maxFileChars cap — the
+ * Full content of an indexed document: the file on disk (original doc or
+ * OKF concept, front matter included), or a reconstruction from the graph
+ * when the file is gone. Disk reads honor the maxFileChars cap — the
  * graph was built from capped content, so reconstructions are bounded too.
  */
 function fileContentFor(index: KiaraIndex, path: string): string {
@@ -278,19 +303,19 @@ function isInsideDocsRoot(docsRoot: string, path: string): boolean {
   return resolved.startsWith(docsRoot + sep);
 }
 
-function hasDocument(graph: OkfGraph, path: string): boolean {
+function hasDocument(graph: KnowledgeGraph, path: string): boolean {
   return graph.nodes.some((node) => node.type === "document" && node.path === path);
 }
 
-function isNodeType<K extends OkfNode["type"]>(
-  node: OkfNode,
+function isNodeType<K extends GraphNode["type"]>(
+  node: GraphNode,
   type: K,
-): node is Extract<OkfNode, { type: K }> {
+): node is Extract<GraphNode, { type: K }> {
   return node.type === type;
 }
 
-/** Rebuild a readable document from the OKF graph (headings + content). */
-function reconstructFromGraph(graph: OkfGraph, path: string): string {
+/** Rebuild a readable document from the graph (headings + content). */
+function reconstructFromGraph(graph: KnowledgeGraph, path: string): string {
   const document = graph.nodes.find((node) => isNodeType(node, "document") && node.path === path);
   if (!document || !isNodeType(document, "document")) return "";
 
@@ -315,8 +340,8 @@ function reconstructFromGraph(graph: OkfGraph, path: string): string {
 
 /** All documents in the graph, with their paragraph texts in reading order. */
 function listDocuments(
-  graph: OkfGraph,
-): Array<{ path: string; title: string; url?: string; paragraphs: string[] }> {
+  graph: KnowledgeGraph,
+): Array<{ path: string; title: string; type?: string; description?: string; url?: string; paragraphs: string[] }> {
   const byId = new Map(graph.nodes.map((node) => [node.id, node]));
   const children = containsChildren(graph);
   const collectParagraphs = (id: string): string[] => {
@@ -338,9 +363,12 @@ function listDocuments(
     .filter((node) => isNodeType(node, "document"))
     .map((node) => {
       if (!isNodeType(node, "document")) return null;
+      const { type, description } = documentFacts(graph, node.path);
       return {
         path: node.path,
         title: node.title ?? node.path,
+        ...(type ? { type } : {}),
+        ...(description ? { description } : {}),
         ...(node.url ? { url: node.url } : {}),
         paragraphs: collectParagraphs(node.id),
       };
@@ -348,7 +376,7 @@ function listDocuments(
     .filter((doc): doc is NonNullable<typeof doc> => doc !== null);
 }
 
-function containsChildren(graph: OkfGraph): Map<string, string[]> {
+function containsChildren(graph: KnowledgeGraph): Map<string, string[]> {
   const children = new Map<string, string[]>();
   for (const edge of graph.edges) {
     if (edge.type !== "contains") continue;
@@ -410,7 +438,8 @@ export async function createKiaraMcpServer(options: KiaraMcpOptions): Promise<Mc
     {
       title: "List indexed documents",
       description:
-        "List every document in the Kiara knowledge graph with its path, title and paragraph texts.",
+        "List every document in the Kiara knowledge graph with its path, title, OKF type and " +
+        "description (when present) and paragraph texts.",
       inputSchema: {},
     },
     async () => {

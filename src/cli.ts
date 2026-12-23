@@ -1,29 +1,34 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname } from "node:path";
-import { loadSiteDocuments } from "./indexer.js";
+import { dirname } from "node:path";
+import { loadKnowledgeSource } from "./okf/source.js";
+import { writeOkfBundle } from "./okf/writer.js";
 import { buildGraph, GRAPH_GENERATOR, type GraphDepth } from "./graph/builder.js";
-import { bundleFromOkf } from "./graph/project.js";
+import { bundleFromGraph } from "./graph/project.js";
 import { parseStopwordFile, DEFAULT_STOPWORDS } from "./pipeline/stopwords.js";
 import { parseSynonymFile, DEFAULT_SYNONYM_GROUPS } from "./pipeline/synonyms.js";
 import { RAW_MARKER, buildPipelineMeta } from "./pipeline/normalize.js";
 import type { FieldSpec } from "./types.js";
 import type { SynonymGroup } from "./pipeline/synonyms.js";
 
-const USAGE = `kiara-index — build a knowledge graph and Kiara search bundle from a directory of Markdown/HTML files
+const USAGE = `kiara-index — build a Kiara search bundle from a docs directory or an OKF bundle
 
 Usage:
   kiara-index <dir> [options]
 
+<dir> is a directory of Markdown/HTML files, or an Open Knowledge Format
+(OKF v0.3) bundle directory — detected automatically.
+
 Options:
   -o, --out <file>        Output bundle path (default: search-index.json)
-      --okf [file]        Knowledge-graph output path (default: knowledge-graph.okf.json)
+      --okf [dir]         Also write the docs as an OKF bundle directory
+                          (default dir: knowledge)
+      --title <text>      OKF bundle title (default: the docs directory name)
       --base-url <prefix> Prefix for page URLs, e.g. "/docs/" (default: "")
       --stopwords <file>  Stop-word list file (one word per line) — replaces the built-in Snowball list
       --synonyms <file>   Synonym file (canonical, synonym, … per line) — replaces the built-in seed
       --graph-depth <d>   Deepest graph node: paragraph | section (default: paragraph)
       --no-normalize      Index raw tokens: skip stop-word removal, stemming and synonyms
-                          (applies when the OKF is projected onto the search index)
       --field name:type   Extra structured field from front matter; type is
                           text | number | boolean (repeatable)
   -h, --help              Show this help
@@ -32,7 +37,8 @@ Options:
 interface CliOptions {
   dir: string;
   out: string;
-  okf: string;
+  okf: string | null;
+  title: string | null;
   baseUrl: string;
   stopwordsFile: string | null;
   synonymsFile: string | null;
@@ -45,7 +51,8 @@ function parseArgs(argv: readonly string[]): CliOptions {
   const options: CliOptions = {
     dir: "",
     out: "search-index.json",
-    okf: "knowledge-graph.okf.json",
+    okf: null,
+    title: null,
     baseUrl: "",
     stopwordsFile: null,
     synonymsFile: null,
@@ -62,10 +69,14 @@ function parseArgs(argv: readonly string[]): CliOptions {
       options.out = argv[++i] ?? fail("Missing value for --out");
     } else if (arg === "--okf") {
       const next = argv[i + 1];
-      if (next && !next.startsWith("-")) {
-        options.okf = next;
-        i++;
-      }
+      // `--okf <dir> <docs>`: a value only when another positional follows,
+      // or the docs dir was already given.
+      const takesValue =
+        next !== undefined && !next.startsWith("-") && (options.dir !== "" || argv.slice(i + 2).some((a) => !a.startsWith("-")));
+      options.okf = takesValue ? next : "knowledge";
+      if (takesValue) i++;
+    } else if (arg === "--title") {
+      options.title = argv[++i] ?? fail("Missing value for --title");
     } else if (arg === "--base-url") {
       options.baseUrl = argv[++i] ?? fail("Missing value for --base-url");
     } else if (arg === "--stopwords") {
@@ -128,12 +139,16 @@ try {
     ? readLexiconFile(options.synonymsFile, "synonyms", parseSynonymFile)
     : DEFAULT_SYNONYM_GROUPS;
 
-  const documents = await loadSiteDocuments(options.dir);
-  // Graphs are pipeline-free (OKF v1.1): terms hold raw tokens. The lexicon
-  // flags configure the projection (OKF → bundle), not the graph builder.
-  const graph = buildGraph(documents, {
+  const source = await loadKnowledgeSource(options.dir, options.okf ? { exclude: [options.okf] } : {});
+  for (const warning of source.warnings) process.stderr.write(`kiara-index: warning: ${warning}\n`);
+  if (options.okf && source.mode === "okf") {
+    fail(`--okf: "${options.dir}" is already an OKF bundle`);
+  }
+  // Graphs are pipeline-free: terms hold raw tokens. The lexicon flags
+  // configure the projection (graph → search bundle), not the graph builder.
+  const graph = buildGraph(source.documents, {
     baseUrl: options.baseUrl,
-    rootLabel: basename(options.dir) || "docs",
+    rootLabel: source.label,
     fields: options.fields,
     graphDepth: options.graphDepth,
     generator: GRAPH_GENERATOR,
@@ -143,15 +158,22 @@ try {
   const meta = options.normalize
     ? buildPipelineMeta(stopwordList, synonymGroups)
     : { pipeline: RAW_MARKER, stopwords: [], synonyms: [] };
-  const bundle = bundleFromOkf(graph, { fields: options.fields, meta });
+  const bundle = bundleFromGraph(graph, { fields: options.fields, meta });
 
-  mkdirSync(dirname(options.okf), { recursive: true });
-  writeFileSync(options.okf, `${JSON.stringify(graph, null, 2)}\n`);
+  let okfNote = "";
+  if (options.okf) {
+    const written = await writeOkfBundle(source.documents, options.okf, {
+      sourceDir: source.root,
+      title: options.title ?? source.label,
+    });
+    for (const warning of written.warnings) process.stderr.write(`kiara-index: warning: ${warning}\n`);
+    okfNote = ` (+ OKF bundle: ${written.conceptCount} concepts -> ${options.okf}/)`;
+  }
   mkdirSync(dirname(options.out), { recursive: true });
   writeFileSync(options.out, JSON.stringify(bundle));
   console.log(
     `kiara-index: ${graph.nodes.length} graph nodes, ${bundle.rows.length} searchable sections ` +
-      `from ${options.dir} -> ${options.out} (+ ${options.okf})`,
+      `from ${source.mode === "okf" ? "OKF bundle " : ""}${options.dir} -> ${options.out}${okfNote}`,
   );
 } catch (error) {
   process.stderr.write(

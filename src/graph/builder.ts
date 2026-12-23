@@ -1,20 +1,22 @@
 /**
- * Knowledge-graph builder (plan §6): documents → OKF graph.
+ * Knowledge-graph builder: documents → in-memory knowledge graph.
  * Hierarchy: root → document → heading → section → paragraph, with
- * `links_to` edges between documents that reference each other.
+ * `links_to` edges between documents that reference each other — through
+ * body links or OKF path fields in front matter (`resource`,
+ * `superseded_by`, `sources[].resource`, …).
  */
 import { extname } from "node:path";
 import { extractHtmlLinks, extractMarkdownLinks, resolveLink } from "./links.js";
 import { htmlTitle, htmlToText } from "../html.js";
-import { parseFrontMatter } from "../markdown.js";
+import { parseFrontMatterBlock, scalarText } from "../okf/frontmatter.js";
 import { humanizeBasename, toUrl, type IndexDocument } from "../indexer.js";
 import type { FieldSpec } from "../types.js";
 import { normalizeTextRaw, buildFileTermsRaw } from "../pipeline/normalize.js";
-import { OkfBuilder } from "./okf.js";
+import { GraphBuilder } from "./graph.js";
 import { parseMarkdownTree, type HeadingTreeNode, type MarkdownBlock } from "./markdown-tree.js";
-import type { OkfGraph } from "./model.js";
+import type { KnowledgeGraph } from "./model.js";
 
-export const GRAPH_GENERATOR = "kiara-site-search/0.3.0";
+export const GRAPH_GENERATOR = "kiara-site-search/0.4.0";
 
 export type GraphDepth = "paragraph" | "section";
 
@@ -36,20 +38,20 @@ export interface GraphBuildOptions {
 const HTML_EXTENSIONS = new Set([".html", ".htm"]);
 
 /**
- * Build the OKF knowledge graph for a corpus. Documents are processed in
+ * Build the knowledge graph for a corpus. Documents are processed in
  * sorted-path order so node ids are deterministic.
  */
 export function buildGraph(
   documents: readonly IndexDocument[],
   options: GraphBuildOptions = {},
-): OkfGraph {
+): KnowledgeGraph {
   const depth = options.graphDepth ?? "paragraph";
   // Graphs are pipeline-free: node terms hold raw tokens. The normalization
-  // pipeline applies at projection time (bundleFromOkf), driven by the
-  // bundle meta — OKF files stay human-readable and lexicon-independent.
+  // pipeline applies at projection time (bundleFromGraph), driven by the
+  // bundle meta — source documents stay human-readable and lexicon-independent.
   const termsOf = (raw: string) => normalizeTextRaw(raw).terms;
 
-  const builder = new OkfBuilder();
+  const builder = new GraphBuilder();
   const root = builder.addRoot(options.rootLabel ?? "docs");
   const sorted = [...documents].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const corpusFiles = new Set(sorted.map((document) => document.path));
@@ -134,7 +136,7 @@ export function buildGraph(
 
 /** Add a leaf section carrying its whole span (depth-capped graphs). */
 function addSectionLeaf(
-  builder: OkfBuilder,
+  builder: GraphBuilder,
   blocks: readonly MarkdownBlock[],
   termsOf: (raw: string) => string[],
   headingId?: string,
@@ -181,16 +183,47 @@ interface ParsedDocument {
 }
 
 function parseMarkdownDocument(document: IndexDocument, fields: readonly FieldSpec[]): ParsedDocument {
-  const { frontMatter, body } = parseFrontMatter(document.content);
+  const { data, body } = parseFrontMatterBlock(document.content);
+  const frontMatter = data ?? {};
   const tree = parseMarkdownTree(body);
   return {
-    title: frontMatter.title ?? tree.title ?? humanizeBasename(document.path),
+    title: scalarText(frontMatter.title) ?? tree.title ?? humanizeBasename(document.path),
     attrs: coerceAttrs(frontMatter, fields),
     headings: tree.headings,
     preamble: tree.preamble,
-    links: extractMarkdownLinks(body),
+    links: [...extractMarkdownLinks(body), ...pathFieldLinks(frontMatter)],
     usedAnchors: new Set(),
   };
+}
+
+/** OKF front-matter fields whose values are paths to other concepts. */
+const PATH_FIELDS = ["resource", "superseded_by", "computation"] as const;
+const NESTED_PATH_FIELDS = ["executor", "attester"] as const;
+
+/** Links carried by front-matter path fields (OKF §4.2–4.4). */
+function pathFieldLinks(frontMatter: Record<string, unknown>): { href: string }[] {
+  const hrefs: string[] = [];
+  for (const field of PATH_FIELDS) {
+    const value = scalarText(frontMatter[field]);
+    if (value) hrefs.push(value);
+  }
+  for (const field of NESTED_PATH_FIELDS) {
+    const value = frontMatter[field];
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      const resource = scalarText((value as Record<string, unknown>).resource);
+      if (resource) hrefs.push(resource);
+    }
+  }
+  const sources = frontMatter.sources;
+  if (Array.isArray(sources)) {
+    for (const source of sources) {
+      if (source && typeof source === "object") {
+        const resource = scalarText((source as Record<string, unknown>).resource);
+        if (resource) hrefs.push(resource);
+      }
+    }
+  }
+  return hrefs.map((href) => ({ href }));
 }
 
 /** Map an HTML document onto the same tree shape the markdown parser produces. */
@@ -249,24 +282,38 @@ function firstHeading(html: string, level: number): string | null {
   return match ? htmlToText(match[1]) || null : null;
 }
 
-/** Front-matter → node attrs: coerced per FieldSpec, otherwise string data. */
+/**
+ * Front-matter → node attrs. Scalars and lists of scalars are kept (keys keep
+ * their case); nested objects are skipped. FieldSpecs coerce numbers and
+ * booleans; absent values (null, "", []) are dropped.
+ */
 function coerceAttrs(
-  frontMatter: Record<string, string>,
+  frontMatter: Record<string, unknown>,
   fields: readonly FieldSpec[],
 ): Record<string, string | number | boolean | string[]> {
   const attrs: Record<string, string | number | boolean | string[]> = {};
   for (const [key, value] of Object.entries(frontMatter)) {
-    const spec = fields.find((candidate) => candidate.name.toLowerCase() === key);
+    const spec = fields.find((candidate) => candidate.name.toLowerCase() === key.toLowerCase());
+    if (Array.isArray(value)) {
+      const items = value.map(scalarText).filter((item): item is string => item !== undefined);
+      if (items.length > 0) attrs[key] = items;
+      continue;
+    }
+    if (value instanceof Date) {
+      attrs[key] = value.toISOString();
+      continue;
+    }
+    const text = scalarText(value);
+    if (text === undefined) continue;
     if (spec?.type === "number") {
-      const parsed = Number(value);
-      attrs[key] = Number.isNaN(parsed) ? value : parsed;
+      const parsed = typeof value === "number" ? value : Number(text);
+      attrs[key] = Number.isNaN(parsed) ? text : parsed;
     } else if (spec?.type === "boolean") {
-      attrs[key] = value === "true";
-    } else if (value.includes(",")) {
-      const items = value.split(",").map((item) => item.trim()).filter(Boolean);
-      attrs[key] = items.length > 1 ? items : value;
+      attrs[key] = typeof value === "boolean" ? value : text.toLowerCase() === "true";
+    } else if (spec) {
+      attrs[key] = text;
     } else {
-      attrs[key] = value;
+      attrs[key] = typeof value === "number" || typeof value === "boolean" ? value : text;
     }
   }
   return attrs;

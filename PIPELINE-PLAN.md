@@ -1,5 +1,13 @@
 # Kiara Site Search — Knowledge-Graph Pipeline Plan (v0.2)
 
+> **Superseded in part (0.4.0):** the JSON "OKF" graph file described in §4
+> no longer exists. The graph is now internal only, never written to disk,
+> and *OKF* means the open
+> [Open Knowledge Format v0.3](https://github.com/open-knowledge-format/open-knowledge-format)
+> folder-of-Markdown bundles, which Kiara both reads and writes. The pipeline,
+> hierarchy and index-schema design below is unchanged. Read "OKF graph" as
+> "the internal knowledge graph".
+
 > **Status:** Design v8 — user-feedback revision (5 design→review iterations + 3 user-feedback revisions; log in §14; conclusion §15)
 > **Scope:** Evolves `kapoorlabs/kiara-site-search` from a flat static-site search toolkit into:
 > **docs directory → knowledge graph (OKF) → typo-forgiving, synonym-aware, hierarchy-aware keyword search.**

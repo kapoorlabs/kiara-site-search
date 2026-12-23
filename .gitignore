@@ -1,8 +1,7 @@
 *.tsbuildinfo
 .vite/demo/public/search-index.json
 demo-dist/
-demo/public/knowledge-graph.okf.json
+demo/knowledge/
 demo/public/search-index.json
 dist/
 node_modules/
-knowledge-graph.okf.json

@@ -1,6 +1,6 @@
 {
   "name": "@kapoorlabs/kiara-site-search",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Filter-first, private, in-process search for static sites: index Markdown or HTML once, ship a JSON bundle, search with typo-tolerant Kiara — no server, no tracking, no CDN calls.",
   "type": "module",
   "license": "MIT",
@@ -37,10 +37,10 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
     "test": "vitest run",
     "prepublishOnly": "npm run typecheck && npm test && npm run build",
-    "index:demo": "npm run build && node dist/cli.js demo/docs -o demo/public/search-index.json --okf demo/public/knowledge-graph.okf.json --base-url /docs/",
+    "index:demo": "npm run build && node dist/cli.js demo/docs -o demo/public/search-index.json --okf demo/knowledge --title \"Kiara demo docs\" --base-url /docs/",
     "build:demo": "vite build demo --outDir ../demo-dist --emptyOutDir",
     "demo": "npm run build && npm run index:demo && npm run build:demo && node scripts/serve.mjs demo-dist 4173",
     "mcp:demo": "npm run build && node scripts/mcp-demo.mjs"
@@ -48,6 +48,7 @@
   "dependencies": {
     "@kapoorlabs/kiara-ts": "^1.2.2",
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

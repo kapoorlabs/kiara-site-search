@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildGraph } from "../src/graph/builder.js";
-import { bundleFromOkf } from "../src/graph/project.js";
+import { bundleFromGraph } from "../src/graph/project.js";
 import {
   DEFAULT_STOPWORDS,
 } from "../src/pipeline/stopwords.js";
@@ -192,7 +192,7 @@ describe("createSiteSearch (v2 layered search)", () => {
 
   it("works end-to-end from markdown through the graph pipeline", async () => {
     const graph = buildGraph(DOCS, { baseUrl: "/docs/" });
-    const bundle = bundleFromOkf(graph, { meta: META });
+    const bundle = bundleFromGraph(graph, { meta: META });
     const search = createSiteSearch(bundle, { embed: null });
     const result = await search.search("exception handling");
     expect(result.error).toBeNull();

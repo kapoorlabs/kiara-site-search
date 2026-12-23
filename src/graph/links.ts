@@ -1,8 +1,10 @@
 /**
- * Link extraction and resolution (plan §6): markdown (inline +
- * reference-style) and HTML anchors, resolved against the corpus file set.
- * Only intra-corpus document links become `links_to` edges — external,
- * anchor-only and self links are counted by the caller, never edged.
+ * Link extraction and resolution: markdown (inline + reference-style) and
+ * HTML anchors, resolved against the corpus file set with the OKF v0.3 §6
+ * rules — relative targets resolve from the linking file's directory,
+ * `/`-rooted targets from the corpus (bundle) root, URI schemes are external,
+ * and anything that escapes the root is external. Only intra-corpus document
+ * links become `links_to` edges; broken links are accepted and ignored.
  */
 
 /** A link exactly as written in a source document. */
@@ -26,16 +28,73 @@ const REFERENCE_DEFINITION = /^[ \t]*\[[^\]]+\]:[ \t]+(\S+)[ \t]*$/gm;
 const HTML_ANCHOR = /<a\b[^>]*>/gi;
 const HTML_HREF = /href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 
-/** Extract every link href from markdown text (inline + reference-style). */
+const FENCE = /^(?:```|~~~)/;
+
+/** Split markdown into prose / fenced-code segments so link handling never touches code samples. */
+function splitFences(markdown: string): { code: boolean; text: string }[] {
+  const segments: { code: boolean; lines: string[] }[] = [];
+  let current = { code: false, lines: [] as string[] };
+  for (const line of markdown.split("\n")) {
+    const isFence = FENCE.test(line.trimStart());
+    if (isFence && !current.code) {
+      segments.push(current);
+      current = { code: true, lines: [line] };
+    } else if (isFence && current.code) {
+      current.lines.push(line);
+      segments.push(current);
+      current = { code: false, lines: [] };
+    } else {
+      current.lines.push(line);
+    }
+  }
+  segments.push(current);
+  return segments
+    .filter((segment) => segment.lines.length > 0)
+    .map((segment) => ({ code: segment.code, text: segment.lines.join("\n") }));
+}
+
+/** Extract every link href from markdown text (inline + reference-style), skipping code fences. */
 export function extractMarkdownLinks(markdown: string): RawLink[] {
   const links: RawLink[] = [];
-  for (const match of markdown.matchAll(INLINE_LINK)) {
-    links.push({ href: match[1], kind: "markdown-inline" });
-  }
-  for (const match of markdown.matchAll(REFERENCE_DEFINITION)) {
-    links.push({ href: match[1], kind: "markdown-reference" });
+  for (const { code, text: segment } of splitFences(markdown)) {
+    if (code) continue;
+    for (const match of segment.matchAll(INLINE_LINK)) {
+      links.push({ href: match[1], kind: "markdown-inline" });
+    }
+    for (const match of segment.matchAll(REFERENCE_DEFINITION)) {
+      links.push({ href: match[1], kind: "markdown-reference" });
+    }
   }
   return links;
+}
+
+/**
+ * Rewrite every link target in markdown (inline + reference definitions,
+ * outside code fences). `rewrite` returns the new href, or `null` to keep it.
+ */
+export function rewriteMarkdownLinks(
+  markdown: string,
+  rewrite: (href: string) => string | null,
+): string {
+  return splitFences(markdown)
+    .map(({ code, text: segment }) => {
+      if (code) return segment;
+      return segment
+        .replace(INLINE_LINK, (match: string, href: string) => {
+          const next = rewrite(href);
+          return next === null ? match : replaceAfter(match, "](", href, next);
+        })
+        .replace(REFERENCE_DEFINITION, (match: string, href: string) => {
+          const next = rewrite(href);
+          return next === null ? match : replaceAfter(match, "]:", href, next);
+        });
+    })
+    .join("\n");
+}
+
+function replaceAfter(text: string, marker: string, from: string, to: string): string {
+  const at = text.indexOf(from, text.indexOf(marker) + marker.length);
+  return text.slice(0, at) + to + text.slice(at + from.length);
 }
 
 /** Extract every `<a href>` value from HTML text. */
@@ -57,12 +116,16 @@ function safeDecode(raw: string): string {
   }
 }
 
-/** Normalize `./`, `../` and duplicate slashes; returns "" for the root itself. */
-function normalizePosix(path: string): string {
+/**
+ * Normalize `./`, `../` and duplicate slashes; returns "" for the root itself
+ * and `null` when the path climbs above the root (OKF §6: external).
+ */
+function normalizePosix(path: string): string | null {
   const parts: string[] = [];
   for (const part of path.split("/")) {
     if (!part || part === ".") continue;
     if (part === "..") {
+      if (parts.length === 0) return null;
       parts.pop();
       continue;
     }
@@ -85,9 +148,10 @@ function markdownSwapCandidates(path: string): string[] {
 }
 
 /**
- * Resolve one href against the corpus. Returns `null` for external schemes
- * (http, mailto, tel…), protocol-relative and site-absolute URLs, pure
- * anchors, unresolvable targets and self-links — the caller edges only what
+ * Resolve one href against the corpus. `/`-rooted targets resolve from the
+ * corpus root. Returns `null` for external schemes (http, mailto, tel…),
+ * protocol-relative URLs, targets outside the root, pure anchors,
+ * unresolvable (broken) targets and self-links — the caller edges only what
  * resolves.
  */
 export function resolveLink(
@@ -100,12 +164,12 @@ export function resolveLink(
   if (trimmed.startsWith("#")) return null; // pure anchor: self-link
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)) return null; // http:, mailto:, tel:, …
   if (trimmed.startsWith("//")) return null; // protocol-relative
-  if (trimmed.startsWith("/")) return null; // site-absolute: not corpus-relative
 
   const { path: rawPath, fragment } = splitFragment(trimmed);
   const decoded = safeDecode(rawPath);
   const dir = sourcePath.includes("/") ? sourcePath.slice(0, sourcePath.lastIndexOf("/")) : "";
-  const joined = normalizePosix(`${dir}/${decoded}`);
+  const base = decoded.startsWith("/") ? "" : dir; // `/`-rooted: from the corpus root
+  const joined = normalizePosix(`${base}/${decoded}`);
   if (!joined) return null;
 
   const candidates = [joined, ...markdownSwapCandidates(joined)];
