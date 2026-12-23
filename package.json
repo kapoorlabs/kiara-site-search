@@ -4,6 +4,12 @@
   "description": "Filter-first, private, in-process search for static sites: index Markdown or HTML once, ship a JSON bundle, search with typo-tolerant Kiara — no server, no tracking, no CDN calls.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kapoorlabs/kiara-site-search.git"
+  },
+  "homepage": "https://github.com/kapoorlabs/kiara-site-search#readme",
+  "bugs": "https://github.com/kapoorlabs/kiara-site-search/issues",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -33,6 +39,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build",
     "index:demo": "npm run build && node dist/cli.js demo/docs -o demo/public/search-index.json --okf demo/public/knowledge-graph.okf.json --base-url /docs/",
     "build:demo": "vite build demo --outDir ../demo-dist --emptyOutDir",
     "demo": "npm run build && npm run index:demo && npm run build:demo && node scripts/serve.mjs demo-dist 4173",
