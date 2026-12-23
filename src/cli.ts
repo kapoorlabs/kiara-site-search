@@ -120,35 +120,42 @@ function fail(message: string): never {
 
 const options = parseArgs(process.argv.slice(2));
 
-const stopwordList = options.stopwordsFile
-  ? readLexiconFile(options.stopwordsFile, "stopwords", parseStopwordFile)
-  : DEFAULT_STOPWORDS;
-const synonymGroups = options.synonymsFile
-  ? readLexiconFile(options.synonymsFile, "synonyms", parseSynonymFile)
-  : DEFAULT_SYNONYM_GROUPS;
+try {
+  const stopwordList = options.stopwordsFile
+    ? readLexiconFile(options.stopwordsFile, "stopwords", parseStopwordFile)
+    : DEFAULT_STOPWORDS;
+  const synonymGroups = options.synonymsFile
+    ? readLexiconFile(options.synonymsFile, "synonyms", parseSynonymFile)
+    : DEFAULT_SYNONYM_GROUPS;
 
-const documents = await loadSiteDocuments(options.dir);
-// Graphs are pipeline-free (OKF v1.1): terms hold raw tokens. The lexicon
-// flags configure the projection (OKF → bundle), not the graph builder.
-const graph = buildGraph(documents, {
-  baseUrl: options.baseUrl,
-  rootLabel: basename(options.dir) || "docs",
-  fields: options.fields,
-  graphDepth: options.graphDepth,
-  generator: GRAPH_GENERATOR,
-});
-// In --no-normalize mode the index holds raw tokens, so the meta must say
-// "raw" — a pipeline marker would make readers normalize queries asymmetrically.
-const meta = options.normalize
-  ? buildPipelineMeta(stopwordList, synonymGroups)
-  : { pipeline: RAW_MARKER, stopwords: [], synonyms: [] };
-const bundle = bundleFromOkf(graph, { fields: options.fields, meta });
+  const documents = await loadSiteDocuments(options.dir);
+  // Graphs are pipeline-free (OKF v1.1): terms hold raw tokens. The lexicon
+  // flags configure the projection (OKF → bundle), not the graph builder.
+  const graph = buildGraph(documents, {
+    baseUrl: options.baseUrl,
+    rootLabel: basename(options.dir) || "docs",
+    fields: options.fields,
+    graphDepth: options.graphDepth,
+    generator: GRAPH_GENERATOR,
+  });
+  // In --no-normalize mode the index holds raw tokens, so the meta must say
+  // "raw" — a pipeline marker would make readers normalize queries asymmetrically.
+  const meta = options.normalize
+    ? buildPipelineMeta(stopwordList, synonymGroups)
+    : { pipeline: RAW_MARKER, stopwords: [], synonyms: [] };
+  const bundle = bundleFromOkf(graph, { fields: options.fields, meta });
 
-mkdirSync(dirname(options.okf), { recursive: true });
-writeFileSync(options.okf, `${JSON.stringify(graph, null, 2)}\n`);
-mkdirSync(dirname(options.out), { recursive: true });
-writeFileSync(options.out, JSON.stringify(bundle));
-console.log(
-  `kiara-index: ${graph.nodes.length} graph nodes, ${bundle.rows.length} searchable sections ` +
-    `from ${options.dir} -> ${options.out} (+ ${options.okf})`,
-);
+  mkdirSync(dirname(options.okf), { recursive: true });
+  writeFileSync(options.okf, `${JSON.stringify(graph, null, 2)}\n`);
+  mkdirSync(dirname(options.out), { recursive: true });
+  writeFileSync(options.out, JSON.stringify(bundle));
+  console.log(
+    `kiara-index: ${graph.nodes.length} graph nodes, ${bundle.rows.length} searchable sections ` +
+      `from ${options.dir} -> ${options.out} (+ ${options.okf})`,
+  );
+} catch (error) {
+  process.stderr.write(
+    `kiara-index: ${error instanceof Error ? error.message : String(error)}\n`,
+  );
+  process.exit(1);
+}

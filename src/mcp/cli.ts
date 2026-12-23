@@ -22,6 +22,8 @@ Options:
                        text | number | boolean (repeatable)
   --okf-out <file>     OKF output path for docs mode (default: knowledge-graph.okf.json)
   --max-file-chars <n> Truncate indexed file content to n characters (default: off)
+  --row-pool <n>       Row pool per search call (default: 200; raised automatically
+                       when one file crowds out the requested result count)
   -h, --help           Show this help
 
 Tools exposed to the MCP client:
@@ -45,6 +47,7 @@ interface ParsedMcpArgs {
   fields: FieldSpec[];
   okfOut: string | null;
   maxFileChars?: number;
+  rowPool?: number;
   help: boolean;
 }
 
@@ -94,6 +97,13 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
         fail(`Invalid --max-file-chars "${raw}" (expected a positive integer)`);
       }
       options.maxFileChars = value;
+    } else if (arg === "--row-pool") {
+      const raw = argv[++i] ?? fail("Missing value for --row-pool");
+      const value = Number(raw);
+      if (!Number.isInteger(value) || value <= 0) {
+        fail(`Invalid --row-pool "${raw}" (expected a positive integer)`);
+      }
+      options.rowPool = value;
     } else if (arg.startsWith("-")) {
       fail(`Unknown option "${arg}"`);
     } else if (!options.target) {
