@@ -5,7 +5,7 @@ import { DEFAULT_STOPWORDS } from "../src/pipeline/stopwords.js";
 import { DEFAULT_SYNONYM_GROUPS } from "../src/pipeline/synonyms.js";
 import { buildPipelineMeta } from "../src/pipeline/normalize.js";
 import { createQueryCorrector } from "../src/pipeline/correct.js";
-import { createFileRanker } from "../src/ranker.js";
+import { applyCorrections, createFileRanker } from "../src/ranker.js";
 import type { SiteSearchBundleV2 } from "../src/types.js";
 
 const META = buildPipelineMeta(DEFAULT_STOPWORDS, DEFAULT_SYNONYM_GROUPS);
@@ -38,6 +38,37 @@ describe("createFileRanker", () => {
   it("drops question filler words when topical terms remain", () => {
     const r = ranker().rank("how do I make sure I use a volume");
     expect(r.files[0].path).toBe("storage.md");
+  });
+});
+
+describe("rankWith", () => {
+  it("keeps the lexical order when the rescorer returns null", async () => {
+    const rk = ranker();
+    const r = await rk.rankWith("pods", 2, async () => null);
+    expect(r.files.map((f) => f.path)).toEqual(rk.rank("pods", 2).files.map((f) => f.path));
+  });
+  it("re-orders by the rescorer's scores", async () => {
+    let last = "";
+    const r = await ranker().rankWith("pods", 10, async (pool) => {
+      expect(pool.length).toBeGreaterThan(1);
+      last = pool[pool.length - 1].path;
+      return new Map(pool.map((p, i) => [p.path, i]));
+    });
+    expect(r.files[0].path).toBe(last);
+  });
+  it("passes the typo-corrected query to the rescorer", async () => {
+    let seen = "";
+    await ranker().rankWith("netwrk service", 10, async (_pool, context) => {
+      seen = context.correctedQuery;
+      return null;
+    });
+    expect(seen).toContain("network");
+  });
+});
+
+describe("applyCorrections", () => {
+  it("replaces whole words case-insensitively", () => {
+    expect(applyCorrections("Liveness prob restart", { prob: "probe" })).toBe("Liveness probe restart");
   });
 });
 

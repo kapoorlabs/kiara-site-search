@@ -30,8 +30,25 @@ export interface FileRankResult {
   readonly latencyMs: number;
 }
 
+/** A lexical candidate before passages are built. */
+export interface PoolEntry {
+  readonly path: string;
+  readonly score: number;
+}
+
+/** Re-scores the lexical pool. Return null to keep the lexical order. */
+export type PoolRescorer = (
+  pool: readonly PoolEntry[],
+  context: { readonly correctedQuery: string },
+) => Promise<ReadonlyMap<string, number> | null>;
+
 export interface FileRanker {
   rank(query: string, limit?: number): FileRankResult;
+  /**
+   * Like `rank`, but the top `poolSize` lexical candidates (default 100) are re-scored by `rescore`
+   * (files missing from its map score 0) before the top `limit` get passages.
+   */
+  rankWith(query: string, limit: number, rescore: PoolRescorer, poolSize?: number): Promise<FileRankResult>;
 }
 
 export interface FileRankerOptions {
@@ -72,6 +89,16 @@ function terms(value: unknown): string[] {
 
 function bump(map: Map<string, number>, term: string): void {
   map.set(term, (map.get(term) ?? 0) + 1);
+}
+
+/** Apply word-level typo corrections ({from: to}) to the raw query text (whole words, case-insensitive). */
+export function applyCorrections(query: string, corrections: Readonly<Record<string, string>>): string {
+  let out = query;
+  for (const [from, to] of Object.entries(corrections)) {
+    const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    out = out.replace(new RegExp(`\\b${escaped}\\b`, "gi"), to);
+  }
+  return out;
 }
 
 /**
@@ -219,56 +246,91 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
     return scored.slice(0, passagesPerFile).map(([text]) => ({ text: cap(text), line: lineOf(f.path, text) }));
   }
 
+  interface Lexical {
+    readonly scored: { f: FileStats; s: number }[];
+    readonly queryTerms: string[];
+    readonly corrected: Record<string, string>;
+  }
+
+  function lexical(query: string): Lexical {
+    const trimmed = query.trim();
+    const corrected: Record<string, string> = {};
+    if (trimmed === "") return { scored: [], queryTerms: [], corrected };
+    const normalized =
+      pipeline.mode === "pipeline"
+        ? normalizeQuery(trimmed, { stopwords: pipeline.stopwords, synonyms: pipeline.synonyms }).terms
+        : normalizeTextRaw(trimmed).terms;
+    const correction = corrector.correct(trimmed, normalized);
+    Object.assign(corrected, correction.corrections);
+    let queryTerms = [...new Set(correction.terms)];
+    const topical = queryTerms.filter((t) => !filler.has(t));
+    if (topical.length > 0) queryTerms = topical;
+
+    const candidates = new Set<FileStats>();
+    for (const t of [...queryTerms]) {
+      for (const field of CANDIDATE_LAYERS) {
+        let result;
+        try {
+          result = keyword.bestMatch([t], { fields: [field], limit: Number.MAX_SAFE_INTEGER });
+        } catch {
+          continue;
+        }
+        for (const row of result.results) {
+          const f = files.get(row.path);
+          if (f) candidates.add(f);
+        }
+        for (const [from, to] of Object.entries(result.correctedKeywords)) {
+          if (!queryTerms.includes(to)) queryTerms.push(to);
+          corrected[from] ??= to;
+        }
+      }
+    }
+    const scored = [...candidates]
+      .map((f) => ({ f, s: score(f, queryTerms) }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s || (a.f.path < b.f.path ? -1 : 1));
+    return { scored, queryTerms, corrected };
+  }
+
+  const round = (s: number): number => Math.round(s * 1000) / 1000;
+
   return {
     rank(query, limit = 10) {
       const startedAt = performance.now();
-      const trimmed = query.trim();
-      const corrected: Record<string, string> = {};
-      const done = (files: RankedFile[], queryTerms: string[]): FileRankResult => ({
-        files,
+      const { scored, queryTerms, corrected } = lexical(query);
+      return {
+        files: scored
+          .slice(0, limit)
+          .map(({ f, s }) => ({ path: f.path, score: round(s), passages: passages(f, queryTerms) })),
         terms: queryTerms,
         correctedKeywords: corrected,
         latencyMs: Math.round((performance.now() - startedAt) * 100) / 100,
-      });
-      if (trimmed === "") return done([], []);
-
-      const normalized =
-        pipeline.mode === "pipeline"
-          ? normalizeQuery(trimmed, { stopwords: pipeline.stopwords, synonyms: pipeline.synonyms }).terms
-          : normalizeTextRaw(trimmed).terms;
-      const correction = corrector.correct(trimmed, normalized);
-      Object.assign(corrected, correction.corrections);
-      let queryTerms = [...new Set(correction.terms)];
-      const topical = queryTerms.filter((t) => !filler.has(t));
-      if (topical.length > 0) queryTerms = topical;
-
-      const candidates = new Set<FileStats>();
-      for (const t of [...queryTerms]) {
-        for (const field of CANDIDATE_LAYERS) {
-          let result;
-          try {
-            result = keyword.bestMatch([t], { fields: [field], limit: Number.MAX_SAFE_INTEGER });
-          } catch {
-            continue;
-          }
-          for (const row of result.results) {
-            const f = files.get(row.path);
-            if (f) candidates.add(f);
-          }
-          for (const [from, to] of Object.entries(result.correctedKeywords)) {
-            if (!queryTerms.includes(to)) queryTerms.push(to);
-            corrected[from] ??= to;
-          }
+      };
+    },
+    async rankWith(query, limit, rescore, poolSize = 100) {
+      const startedAt = performance.now();
+      const { scored, queryTerms, corrected } = lexical(query);
+      const pool = scored.slice(0, poolSize);
+      let ordered = pool;
+      if (pool.length > 0) {
+        const fused = await rescore(
+          pool.map(({ f, s }) => ({ path: f.path, score: s })),
+          { correctedQuery: applyCorrections(query.trim(), corrected) },
+        );
+        if (fused) {
+          ordered = pool
+            .map(({ f }) => ({ f, s: fused.get(f.path) ?? 0 }))
+            .sort((a, b) => b.s - a.s || (a.f.path < b.f.path ? -1 : 1));
         }
       }
-
-      const ranked = [...candidates]
-        .map((f) => ({ f, s: score(f, queryTerms) }))
-        .filter((x) => x.s > 0)
-        .sort((a, b) => b.s - a.s || (a.f.path < b.f.path ? -1 : 1))
-        .slice(0, limit)
-        .map(({ f, s }) => ({ path: f.path, score: Math.round(s * 1000) / 1000, passages: passages(f, queryTerms) }));
-      return done(ranked, queryTerms);
+      return {
+        files: ordered
+          .slice(0, limit)
+          .map(({ f, s }) => ({ path: f.path, score: round(s), passages: passages(f, queryTerms) })),
+        terms: queryTerms,
+        correctedKeywords: corrected,
+        latencyMs: Math.round((performance.now() - startedAt) * 100) / 100,
+      };
     },
   };
 }
