@@ -16,7 +16,7 @@ grepping and reading whole files.
 
 [Live demo](https://kapoorlabs.github.io/kiara-site-search/) · [Get started](#get-started) · [Proof](#proof) · [Search box for your site](#site-search) · [Docs visualizer](#visualize) · [FAQ](#faq)
 
-<a href="https://kapoorlabs.github.io/kiara-site-search/"><img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/demo-duel.gif" alt="The live demo: the question “How do I record who did what against the API server?” asked of grep and of Kiara over the Kubernetes docs: grep's top files never include the answer, and the agent would read 121 times more text; Kiara puts the auditing page first, with the matching paragraphs." width="860"></a>
+<a href="https://kapoorlabs.github.io/kiara-site-search/"><img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/demo-duel.gif" alt="The live demo on warm paper: asked “How do I record who did what against the API server?”, grep hands the agent a stack of 369 pages that doesn't contain the answer page, while Kiara hands over 3 pages with the auditing page first. Then the typo query “netwrok policy deny trafic”: Kiara fixes the typos and puts Network Policies first." width="860"></a>
 
 </div>
 
@@ -341,7 +341,7 @@ is remembered.
   page opens straight to that file.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-diagrams.png" alt="Dark mode reader showing a rendered Mermaid sequence diagram for how a refund flows" width="820">
+  <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-diagrams.png" alt="The reader on warm paper showing a rendered Mermaid sequence diagram of how a refund flows, with the outline and links in the sidebar" width="820">
 </p>
 
 **No special format needed.** Arrows come from the ordinary links you already

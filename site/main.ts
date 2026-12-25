@@ -44,51 +44,37 @@ tabs.forEach((t, i) => {
 
 /* ---------- benchmarks ---------- */
 const SYSTEMS = ["grep", "rg", "bm25", "kiara"] as const;
-const LABEL: Record<string, string> = { grep: "grep", rg: "rg", bm25: "BM25", kiara: "Kiara" };
+const LABEL: Record<string, string> = { grep: "grep", rg: "ripgrep", bm25: "BM25", kiara: "Kiara" };
 const msText = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : ms < 10 ? `${ms.toFixed(1)} ms` : `${Math.round(ms)} ms`;
-function bars(rows: { name: string; value: number; text: string }[], max: number) {
-  return `<div class="hbars">${rows.map((r) => `
-    <div class="hbar ${r.name === "kiara" ? "kiara" : ""}">
-      <span class="name">${LABEL[r.name] ?? r.name}</span>
-      <span class="track"><span class="fill" style="width:${Math.max(1.5, (r.value / max) * 100)}%"></span></span>
-      <span class="val">${r.text}</span>
-    </div>`).join("")}</div>`;
-}
+const tokText = (t: number) => t >= 1000 ? `${(t / 1000).toFixed(t >= 10000 ? 0 : 1)}k` : String(Math.round(t));
 async function loadBench() {
   let tables: BenchTable[];
   try { tables = await (await fetch(`${BASE}data/bench.json`)).json(); } catch { return; }
   const pick = (dataset: string, variant: string) => tables.find((t) => t.dataset === dataset && t.variant === variant);
   const row = (t: BenchTable | undefined, s: string) => t?.rows.find((r) => r.system === s);
-  const sets: [string, string, string, string][] = [
-    ["k8s", "natural", "Kubernetes: questions", "“How do I make Kubernetes restart my container…?”"],
-    ["k8s", "keyword", "Kubernetes: keywords", "“liveness probe restart”"],
-    ["k8s", "typo", "Kubernetes: keywords with typos", "“livenes probe restrat”"],
-    ["scifact", "natural", "SciFact (BEIR): scientific claims", "5,183 paper abstracts"],
-  ];
-  $("#charts").innerHTML = sets.map(([d, v, title, sub]) => {
-    const t = pick(d, v);
-    if (!t) return "";
-    const rows = SYSTEMS.map((s) => row(t, s)).filter(Boolean).map((r) => ({ name: r!.system, value: r!["nDCG@10"], text: (Math.round(r!["nDCG@10"] * 100 + 1e-9) / 100).toFixed(2) }));
-    return `<div class="card"><h3>${title}</h3><p class="small">nDCG@10 · ${sub}</p>${bars(rows, 1)}</div>`;
-  }).join("");
-
   const nat = pick("k8s", "natural");
-  const tok = SYSTEMS.map((s) => row(nat, s)).filter(Boolean).map((r) => ({ name: r!.system, value: r!["payload tok (median)"], text: `${fmt.format(Math.round(r!["payload tok (median)"] / 100) / 10)}k` }));
-  $("#tokens-chart").innerHTML = bars(tok, Math.max(...tok.map((r) => r.value)));
-  const lat = SYSTEMS.map((s) => row(nat, s)).filter(Boolean).map((r) => ({ name: r!.system, value: r!["p95 ms"], text: msText(r!["p95 ms"]) }));
-  $("#latency-chart").innerHTML = bars(lat, Math.max(...lat.map((r) => r.value)));
-
-  // Hero stats from the same numbers.
-  const k = row(nat, "kiara"), rg = row(nat, "rg"), bm = row(nat, "bm25");
-  const set = (key: string, text: string) => { const el = document.querySelector(`[data-stat="${key}"]`); if (el) el.textContent = text; };
-  if (k && rg) set("tokens", `${Math.round(rg["payload tok (median)"] / k["payload tok (median)"])}×`);
-  if (k && rg) {
-    set("found", `${Math.round(k["rel-2 in payload"] * 100)}%`);
-    set("found-sub", `of questions, vs ${Math.round(rg["rel-2 in payload"] * 100)}% with grep`);
-  }
-  if (k && bm) set("bm25", `+${Math.round((k["nDCG@10"] / bm["nDCG@10"] - 1) * 100)}%`);
-  const p95 = Math.max(...tables.filter((t) => t.dataset === "k8s").map((t) => row(t, "kiara")?.["p95 ms"] ?? 0));
-  if (p95) set("ms", `${Math.ceil(p95)} ms`);
+  if (!nat) return;
+  $("#bench-table tbody").innerHTML = SYSTEMS.map((s) => row(nat, s)).filter(Boolean).map((r) => {
+    const k = r!.system === "kiara";
+    const best = (key: keyof BenchRow, low: boolean) => {
+      const vals = nat.rows.map((x) => x[key] as number);
+      return (r![key] as number) === (low ? Math.min(...vals) : Math.max(...vals));
+    };
+    const cell = (t: string, b: boolean) => `<td>${k && b ? `<span class="best">${t}</span>` : t}</td>`;
+    return `<tr class="${k ? "kiara" : ""}"><th scope="row">${LABEL[r!.system] ?? r!.system}</th>
+      ${cell(`${Math.round(r!["rel-2 in payload"] * 100)}%`, best("rel-2 in payload", false))}
+      ${cell(tokText(r!["payload tok (median)"]), best("payload tok (median)", true))}
+      ${cell(r!["nDCG@10"].toFixed(2), best("nDCG@10", false))}
+      ${cell(msText(r!["p95 ms"]), best("p95 ms", true))}</tr>`;
+  }).join("");
+  const nd = (d: string, v: string, s: string) => row(pick(d, v), s)?.["nDCG@10"];
+  const pair = (d: string, v: string) => { const k = nd(d, v, "kiara"), g = nd(d, v, "rg"); return k != null && g != null ? `${k.toFixed(2)} vs ${g.toFixed(2)}` : ""; };
+  const extra = [
+    pair("k8s", "keyword") && `bare keywords ${pair("k8s", "keyword")}`,
+    pair("k8s", "typo") && `keywords with typos ${pair("k8s", "typo")}`,
+    pair("scifact", "natural") && `SciFact scientific claims ${pair("scifact", "natural")}`,
+  ].filter(Boolean);
+  if (extra.length) $("#bench-note").insertAdjacentHTML("afterbegin", `Relevance for Kiara vs ripgrep elsewhere: ${extra.join(" · ")}. `);
 }
 void loadBench();
 
@@ -105,13 +91,11 @@ const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "modu
 // Chips use benchmark questions, so the verdict can show labelled relevance. Picked to be typical:
 // lexical Kiara averages 0.68 nDCG@10 on all 50 questions vs 0.19 for grep.
 const CHIPS: { label: string; id: string; field: "question" | "keywords"; text?: string }[] = [
-  { label: "Get a shell inside a running container", id: "k43", field: "question" },
-  { label: "Set CPU and memory limits", id: "k02", field: "question" },
-  { label: "Run a database that needs stable identity", id: "k12", field: "question" },
+  { label: "Shell into a running container", id: "k43", field: "question" },
+  { label: "CPU and memory limits", id: "k02", field: "question" },
   { label: "Block traffic between namespaces", id: "k06", field: "question" },
-  { label: "Record who did what on the API server", id: "k36", field: "question" },
-  { label: "Keywords: liveness probe restart", id: "k01", field: "keywords" },
-  { label: "Typos: “netwrok policy deny trafic”", id: "k06", field: "keywords", text: "netwrok policy deny trafic" },
+  { label: "liveness probe restart", id: "k01", field: "keywords" },
+  { label: "With typos: netwrok policy deny trafic", id: "k06", field: "keywords", text: "netwrok policy deny trafic" },
 ];
 
 function labelsFor(text: string): Record<string, number> | null {
@@ -139,7 +123,7 @@ function search(text: string) {
   for (const c of document.querySelectorAll<HTMLButtonElement>(".chip")) c.setAttribute("aria-pressed", String(c.dataset.q === text));
   const url = new URL(location.href);
   url.searchParams.set("q", text);
-  history.replaceState(null, "", url.pathname + url.search + "#try");
+  history.replaceState(null, "", url.pathname + url.search);
   worker.postMessage({ type: "search", id: ++seq, query: text });
 }
 
@@ -179,7 +163,7 @@ worker.onmessage = (e: MessageEvent) => {
   if (msg.type === "ready") {
     ready = true;
     status.classList.add("ready");
-    statusText.textContent = `✓ Indexed ${fmt.format(corpus!.files)} files in ${(msg.ms / 1000).toFixed(1)} s, on your device. Ask away.`;
+    statusText.textContent = `Indexed ${fmt.format(corpus!.files)} files in ${(msg.ms / 1000).toFixed(1)} s, on your device. Ask away.`;
     input.disabled = false;
     submit.disabled = false;
     document.querySelectorAll<HTMLButtonElement>(".chip").forEach((c) => (c.disabled = false));
@@ -199,7 +183,7 @@ function ndcg(ranked: string[], rel: Record<string, number>) {
   return idcg ? dcg / idcg : 0;
 }
 const badge = (rel: Record<string, number> | null, path: string) =>
-  !rel || !rel[path] ? "" : rel[path]! >= 2 ? `<span class="rel r2">answer</span>` : `<span class="rel r1">related</span>`;
+  !rel || !rel[path] ? "" : rel[path]! >= 2 ? `<span class="stamp">answer</span>` : `<span class="stamp related">related</span>`;
 const titleOf = (path: string) => {
   const doc = corpus?.docs.find((d) => d.path === path);
   const m = doc && /^title:\s*["']?(.+?)["']?\s*$/m.exec(doc.content.slice(0, 600));
@@ -232,7 +216,7 @@ function highlight(text: string, terms: string[]) {
 function render(r: SearchReply) {
   const rel = labelsFor(r.query);
   const terms = r.grep.terms;
-  $("#duel").hidden = false;
+  $("#stage").hidden = false;
 
   $("#grep-cmd").textContent = terms.length ? `$ rg -i -c ${terms.map((t) => `-e ${t}`).join(" ")} docs/` : "$ rg (no searchable words)";
   $("#grep-hits").innerHTML = r.grep.hits.length
@@ -240,7 +224,7 @@ function render(r: SearchReply) {
         <div class="hit-title">${esc(titleOf(h.path))} ${badge(rel, h.path)}</div>
         <div class="hit-path">${esc(h.path)}</div>
         <div class="hit-meta">${fmt.format(h.lines)} matching line${h.lines === 1 ? "" : "s"}</div></li>`).join("")
-    : `<li class="empty">No file contains these words.</li>`;
+    : `<li class="empty-hit">No file contains these words.</li>`;
 
   const corrected = Object.entries(r.kiara.corrected).filter(([a, b]) => !sameStem(a, b) && b.length >= a.length - 1);
   $("#kiara-cmd").textContent = `search({ query: "${r.query}" })${corrected.length ? `\n→ typos fixed: ${corrected.map(([a, b]) => `${a} → ${b}`).join(", ")}` : ""}`;
@@ -256,30 +240,42 @@ function render(r: SearchReply) {
           ${i < 5 && rest.length ? `<div class="rest" hidden>${rest.map(p).join("")}</div><button type="button" class="more-passages" aria-expanded="false">+ ${rest.length} more matching paragraph${rest.length > 1 ? "s" : ""}</button>` : ""}
         </li>`;
       }).join("")
-    : `<li class="empty">No results.</li>`;
+    : `<li class="empty-hit">No results.</li>`;
 
   const gT = Math.round(r.grep.payloadChars / 4), kT = Math.round(r.kiara.payloadChars / 4);
-  const max = Math.max(gT, kT, 1);
-  $("#grep-tokens").textContent = `${fmt.format(gT)} tokens`;
-  $("#kiara-tokens").textContent = `${fmt.format(kT)} tokens`;
-  ($("#grep-bar")).style.width = `${(gT / max) * 100}%`;
-  ($("#kiara-bar")).style.width = `${Math.max(0.6, (kT / max) * 100)}%`;
-  $("#grep-sub").textContent = `${fmt.format(r.grep.matchedFiles)} files matched; whole files read`;
-  $("#kiara-sub").textContent = `${r.kiara.ms < 1 ? r.kiara.ms.toFixed(2) : r.kiara.ms.toFixed(1)} ms in your browser · only matching paragraphs`;
+  pile("grep", gT);
+  pile("kiara", kT);
+  const gHits = r.grep.hits.length;
+  $("#grep-found").innerHTML = rel ? place(r.grep.hits.map((h) => h.path), rel) : `${fmt.format(r.grep.matchedFiles)} files matched`;
+  $("#kiara-found").innerHTML = rel ? place(r.kiara.hits.map((h) => h.path), rel) : `found in ${r.kiara.ms < 1 ? r.kiara.ms.toFixed(2) : r.kiara.ms.toFixed(1)} ms`;
 
-  const v = $("#verdict");
-  const parts: string[] = [];
-  if (gT > 0 && kT > 0) parts.push(`<span><span class="x">${gT >= kT ? Math.round(gT / kT) : (gT / kT).toFixed(1)}×</span> fewer tokens for the agent</span>`);
+  const ratio = gT > 0 && kT > 0 ? gT / kT : 0;
+  const less = ratio >= 2 ? `<span class="big">${Math.round(ratio)}×</span> less to read` : ratio > 0 ? `about the same amount to read` : "";
+  let tail = "";
   if (rel) {
-    const nk = ndcg(r.kiara.hits.map((h) => h.path), rel), ng = ndcg(r.grep.hits.map((h) => h.path), rel);
-    const firstK = r.kiara.hits.findIndex((h) => rel[h.path]), firstG = r.grep.hits.findIndex((h) => rel[h.path]);
-    parts.push(`<span>Relevance (nDCG@10): <strong class="${nk >= ng ? "win" : ""}">Kiara ${nk.toFixed(2)}</strong> vs <strong>grep ${ng.toFixed(2)}</strong></span>`);
-    parts.push(`<span>First relevant file: <strong class="${firstK >= 0 && (firstG < 0 || firstK <= firstG) ? "win" : ""}">Kiara #${firstK >= 0 ? firstK + 1 : "—"}</strong> vs <strong>grep #${firstG >= 0 ? firstG + 1 : "—"}</strong></span>`);
-  } else {
-    parts.push(`<span>Your own question: there are no relevance labels, so judge the answers yourself.</span>`);
-  }
-  v.innerHTML = parts.join("");
-  v.hidden = false;
+    const k = r.kiara.hits.findIndex((h) => (rel[h.path] ?? 0) >= 2), g = r.grep.hits.findIndex((h) => (rel[h.path] ?? 0) >= 2);
+    tail = k === 0 ? `and the answer is Kiara’s <strong>first result</strong>` : k > 0 && k < 5 ? `and the answer is in what Kiara hands over (<strong>#${k + 1}</strong>)` : k > 0 ? `but Kiara ranks the answer <strong>#${k + 1}</strong>` : `but neither finds the labelled answer page`;
+    if (k >= 0) tail += g < 0 || g >= 10 ? `. grep doesn’t have it in its top 10.` : g >= 5 ? `. grep ranks it #${g + 1}, past what an agent reads.` : `. grep has it at #${g + 1}.`;
+    else tail += ".";
+  } else tail = gHits ? `. Your own question has no answer key, so judge the results yourself.` : "";
+  $("#verdict").innerHTML = less ? `${less}${tail.startsWith(".") ? "" : ", "}${tail}` : tail.replace(/^\. /, "");
+}
+
+function place(paths: string[], rel: Record<string, number>) {
+  const i = paths.findIndex((p) => (rel[p] ?? 0) >= 2);
+  return i < 0 ? `answer page: <b>not in its top 10</b>` : `answer page: <b>#${i + 1}</b>`;
+}
+
+function pile(side: "grep" | "kiara", tokens: number) {
+  const pages = tokens / 500;
+  const el = $(`#${side}-pile`);
+  el.style.setProperty("--h", `${tokens ? Math.min(el.parentElement!.clientHeight - 14, Math.max(12, pages * 0.6)) : 0}px`);
+  el.classList.toggle("empty", pages < 30);
+  el.style.animation = "none";
+  void el.offsetHeight;
+  el.style.animation = "";
+  const pg = pages < 1 ? "under a page" : `≈ ${fmt.format(Math.round(pages))} page${Math.round(pages) === 1 ? "" : "s"}`;
+  $(`#${side}-read`).innerHTML = `<strong>${fmt.format(tokens)}</strong> tokens · ${pg}`;
 }
 
 $("#kiara-hits").addEventListener("click", (e) => {
