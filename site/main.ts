@@ -304,13 +304,80 @@ const SVG_MAP = `<svg class="rmap" role="group" aria-label="Kiara's results and 
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const groupColour = new Map<string, number>();
 let mapView: GraphView | null = null;
+const mapFrame = $("#map-frame");
+const fullscreenButton = $<HTMLButtonElement>("#map-fullscreen");
+const fullscreenStatus = $("#map-fullscreen-status");
+
+function syncMapFullscreen() {
+  const expanded = document.fullscreenElement === mapFrame || mapFrame.classList.contains("map-expanded");
+  fullscreenButton.textContent = expanded ? "Exit full screen" : "Full screen";
+  requestAnimationFrame(() => mapView?.fit(false));
+}
+function setExpandedMap(expanded: boolean) {
+  mapFrame.classList.toggle("map-expanded", expanded);
+  document.body.classList.toggle("map-expanded", expanded);
+  if (expanded) {
+    mapFrame.setAttribute("role", "dialog");
+    mapFrame.setAttribute("aria-modal", "true");
+    mapFrame.setAttribute("aria-label", "Search results map");
+  } else {
+    mapFrame.removeAttribute("role");
+    mapFrame.removeAttribute("aria-modal");
+    mapFrame.removeAttribute("aria-label");
+  }
+  if (!expanded) fullscreenStatus.textContent = "";
+  syncMapFullscreen();
+}
+
+fullscreenButton.addEventListener("click", async () => {
+  fullscreenStatus.textContent = "";
+  if (mapFrame.classList.contains("map-expanded")) {
+    setExpandedMap(false);
+    return;
+  }
+  if (!document.fullscreenEnabled || !mapFrame.requestFullscreen) {
+    fullscreenStatus.textContent = "Browser full screen is unavailable; showing an expanded view.";
+    setExpandedMap(true);
+    return;
+  }
+  try {
+    if (document.fullscreenElement === mapFrame) await document.exitFullscreen();
+    else await mapFrame.requestFullscreen();
+  } catch (error) {
+    console.warn("Could not change browser full screen:", error);
+    if (document.fullscreenElement === mapFrame) {
+      fullscreenStatus.textContent = "Could not exit full screen. Try the Escape key.";
+    } else {
+      fullscreenStatus.textContent = "Browser full screen is unavailable; showing an expanded view.";
+      setExpandedMap(true);
+    }
+  }
+});
+document.addEventListener("fullscreenchange", syncMapFullscreen);
+document.addEventListener("keydown", (event) => {
+  if (!mapFrame.classList.contains("map-expanded")) return;
+  if (event.key === "Escape") {
+    setExpandedMap(false);
+    fullscreenButton.focus();
+  } else if (event.key === "Tab") {
+    const controls = [...mapFrame.querySelectorAll<HTMLElement>('[tabindex="0"], button:not(:disabled)')];
+    const first = controls[0], last = controls[controls.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+  }
+});
 
 const k8sUrl = (path: string) =>
   `https://kubernetes.io/docs/${path.replace(/\.md$/, "").replace(/(^|\/)_index$/, "")}/`.replace(/\/+$/, "/");
 
 function renderMap(r: SearchReply) {
   mapView?.pause();
-  const frame = $("#map-frame");
+  const frame = mapFrame;
   frame.querySelector("svg")?.remove();
   const ranked = new Map(r.kiara.hits.map((h, i) => [h.path, i + 1]));
   $("#map-empty").hidden = ranked.size > 0;

@@ -224,6 +224,23 @@ tr.kiara td span.best { background: linear-gradient(var(--hl), var(--hl)) no-rep
   --g0: #a8461f; --g1: #3d6b4f; --g2: #8a5a9e; --g3: #2f6f8f;
   --g4: #b07a1e; --g5: #9c4a5e; --g6: #5f7a3a; --g7: #7a5a44;
 }
+.map-frame:fullscreen { width: 100%; height: 100%; border: 0; border-radius: 0; }
+.map-frame.map-expanded {
+  position: fixed; inset: 0; z-index: 1000; width: 100%; height: 100vh; height: 100dvh;
+  border: 0; border-radius: 0;
+}
+body.map-expanded { overflow: hidden; }
+.map-fullscreen {
+  position: absolute; top: 12px; right: 12px; min-height: 44px; padding: 8px 14px;
+  border: 1px solid var(--edge); border-radius: 8px; background: var(--card); color: var(--ink);
+  font: 600 0.875rem var(--sans); cursor: pointer;
+}
+.map-fullscreen:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.map-fullscreen:disabled { color: var(--faint); cursor: not-allowed; }
+.map-fullscreen-status {
+  position: absolute; top: 60px; right: 12px; max-width: min(300px, calc(100% - 24px));
+  margin: 0; color: var(--ink); background: var(--card); font-size: 0.875rem;
+}
 .rmap { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .rmap.panning { cursor: grabbing; }
 .rmap .edge { stroke: var(--edge-c); stroke-width: 1.2; fill: none; transition: stroke 0.2s, opacity 0.25s; }
