@@ -290,5 +290,13 @@ $("#kiara-hits").addEventListener("click", (e) => {
   btn.textContent = rest.hidden ? btn.textContent!.replace("−", "+") : btn.textContent!.replace("+", "−");
 });
 
+$("#map-load").addEventListener("click", () => {
+  const frame = document.createElement("iframe");
+  frame.src = "viz/k8s-concepts.html?theme=light";
+  frame.title = "Map of the Kubernetes concepts docs";
+  $("#map-frame").replaceChildren(frame);
+  frame.focus();
+});
+
 // Start right away: the corpus is ~3 MB compressed and indexing takes a moment.
 void loadCorpus();

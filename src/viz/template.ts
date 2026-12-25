@@ -10,7 +10,7 @@ export const VIEWER_TEMPLATE = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="kiara-viz">
 <title>__KIARA_TITLE__</title>
-<script>(function(){try{var t=localStorage.getItem("kiara-viz-theme")}catch(e){}if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t})()</script>
+<script>(function(){try{var t=localStorage.getItem("kiara-viz-theme")}catch(e){}var q=/[?&]theme=(light|dark)\\b/.exec(location.search);if(q)t=q[1];if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.dataset.theme=t})()</script>
 <style id="kiara-fonts">__KIARA_FONTS__</style>
 <style>__KIARA_CSS__</style>
 <script type="text/plain" id="kiara-reader-css">__KIARA_READER_CSS__</script>

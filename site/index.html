@@ -89,6 +89,21 @@
       </p>
     </section>
 
+    <section id="map" class="map wrap" aria-labelledby="map-title">
+      <h2 id="map-title">And read them as a map</h2>
+      <p class="sub">
+        <code>kiara-viz ./docs</code> turns a docs folder into one offline page. Here: the 193 pages of the
+        Kubernetes <em>concepts</em> docs and the links between them. Search, hide folders, drag a page, click to read.
+      </p>
+      <div class="map-frame" id="map-frame">
+        <button type="button" class="map-load" id="map-load">
+          <span class="map-load-title">Open the map</span>
+          <span class="map-load-note">Loads about 6&nbsp;MB</span>
+        </button>
+      </div>
+      <p class="fine"><a href="viz/k8s-concepts.html?theme=light" target="_blank" rel="noopener">Open it full screen</a></p>
+    </section>
+
     <section id="start" class="start wrap" aria-labelledby="start-title">
       <h2 id="start-title">Give it to your agent</h2>
       <p class="sub">Node 20+. One command, no API keys. Your docs never leave your machine.</p>

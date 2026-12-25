@@ -20,6 +20,14 @@ const queries = readFileSync(root + "bench/datasets/k8s-docs/queries.jsonl", "ut
 const bytes = docs.reduce((n, d) => n + Buffer.byteLength(d.content), 0);
 writeFileSync(out + "k8s.json", JSON.stringify({ commit, files: docs.length, bytes, docs, queries }));
 
+// The concepts section as a map (the whole docs tree is too big for a page).
+const vizDir = root + "site/public/viz/";
+mkdirSync(vizDir, { recursive: true });
+execSync(
+  `node dist/viz/cli.js "${docsDir}/concepts" -o "${vizDir}k8s-concepts.html" --title "Kubernetes concepts"`,
+  { cwd: root, stdio: "inherit" },
+);
+
 // Benchmark tables (committed: bench/results is local-only, so CI keeps the last refreshed copy).
 const latest = root + "bench/results/latest.md";
 if (!existsSync(latest) || process.argv.includes("--keep-bench")) {
