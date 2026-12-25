@@ -61,6 +61,7 @@ export const VIEWER_TEMPLATE = `<!doctype html>
         <g id="viewport"><g id="edges"></g><g id="edge-labels"></g><g id="nodes"></g></g>
       </svg>
       <div id="graph-empty" hidden><div><strong>No matching files</strong>Try fewer or different words.</div></div>
+      <button type="button" class="legend-toggle" id="legend-toggle" aria-expanded="false" aria-controls="legend" hidden>Filters</button>
       <ul class="legend" id="legend" aria-label="Folders"></ul>
       <div class="spacing" id="spacing-control">
         <span class="spacing-end" aria-hidden="true">Spread</span>

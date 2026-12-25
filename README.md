@@ -571,8 +571,8 @@ npm run demo       # index demo/docs and serve the demo site on :4173
 npm run mcp:demo   # try the MCP tools against a sample folder
 ```
 
-Design notes live in [PIPELINE-PLAN.md](./PIPELINE-PLAN.md) and the roadmap in
-[PLAN.md](./PLAN.md). PRs welcome.
+PRs welcome! Read [CONTRIBUTING.md](./CONTRIBUTING.md) for setup, the checks to run and how we keep PRs
+easy to review. Design notes live in [PIPELINE-PLAN.md](./PIPELINE-PLAN.md) and the roadmap in [PLAN.md](./PLAN.md).
 
 ## License
 

@@ -688,6 +688,7 @@ main {
 .legend-reset[hidden] { display: none; }
 .legend-option label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .legend-option input { margin: 0; accent-color: var(--accent); }
+.legend-toggle { display: none; }
 .spacing {
   position: absolute;
   right: 14px;
@@ -820,6 +821,24 @@ main {
   .spacing input {
     height: 120px;
   }
+  .legend-toggle:not([hidden]) {
+    position: absolute;
+    left: 14px;
+    bottom: 14px;
+    display: inline-flex;
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    background: color-mix(in srgb, var(--panel) 92%, transparent);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .legend-toggle[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+  .legend { display: none; bottom: 52px; right: 70px; max-width: none; max-height: 45%; overflow: auto; }
+  .legend.open:not([hidden]) { display: flex; }
 }
 @media (prefers-reduced-motion: reduce) {
   *,

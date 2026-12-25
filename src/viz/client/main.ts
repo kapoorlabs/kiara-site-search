@@ -360,6 +360,13 @@ function start(): void {
     legend.append(item);
   }
   legend.hidden = legend.children.length === 0;
+  const legendToggle = document.getElementById("legend-toggle")!;
+  legendToggle.hidden = legend.hidden;
+  legendToggle.addEventListener("click", () => {
+    const open = !legend.classList.contains("open");
+    legend.classList.toggle("open", open);
+    legendToggle.setAttribute("aria-expanded", String(open));
+  });
 
   updateStats();
   const deep = /^#doc=([^&]+)(?:&at=(.+))?$/.exec(location.hash);
