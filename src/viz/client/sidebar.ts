@@ -81,6 +81,9 @@ export function createSidebar(root: HTMLElement, model: Model, options: SidebarO
       button.classList.toggle("filtered-out", hidden);
       button.title = hidden ? "Hidden on the map by your filters" : "";
     }
+    const note = panels.search.querySelector(".summary .hidden-note");
+    const count = resultButtons.filter((button) => button.classList.contains("filtered-out")).length;
+    if (note) note.textContent = count ? ` · ${count} hidden by filters` : "";
   }
 
   function showTab(tab: Tab): void {
@@ -189,6 +192,7 @@ export function createSidebar(root: HTMLElement, model: Model, options: SidebarO
           ? `${outcome.hits.length} file${outcome.hits.length === 1 ? "" : "s"} match`
           : "No matches",
         fixes.length ? ` · searched for ${fixes.map(([, to]) => `“${to}”`).join(", ")}` : "",
+        h("span", { class: "hidden-note" }),
       ),
     );
     const list = h("ol", { class: "results" });
