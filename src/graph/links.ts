@@ -172,9 +172,20 @@ export function resolveLink(
   const joined = normalizePosix(`${base}/${decoded}`);
   if (!joined) return null;
 
-  const candidates = [joined, ...markdownSwapCandidates(joined)];
-  for (const extension of ["index.md", "index.markdown", "index.html"]) {
-    candidates.push(`${joined}/${extension}`);
+  // `/`-rooted links are often site URLs (`/docs/concepts/x/`) whose leading
+  // segments are not part of the corpus: retry with them dropped, longest first.
+  const roots = [joined];
+  if (base === "" && decoded.startsWith("/")) {
+    const parts = joined.split("/");
+    for (let i = 1; i < parts.length; i++) roots.push(parts.slice(i).join("/"));
+  }
+  const candidates: string[] = [];
+  for (const root of roots) {
+    candidates.push(root, ...markdownSwapCandidates(root));
+    if (!/\.[a-z0-9]+$/i.test(root)) candidates.push(`${root}.md`);
+    for (const extension of ["index.md", "_index.md", "index.markdown", "index.html"]) {
+      candidates.push(`${root}/${extension}`);
+    }
   }
 
   for (const candidate of candidates) {

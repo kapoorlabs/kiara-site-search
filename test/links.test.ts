@@ -14,6 +14,8 @@ const corpus = new Set([
   "reference/api.md",
   "guide/sub/index.md",
   "guide/my payments.md",
+  "workloads/pods.md",
+  "workloads/controllers/_index.md",
 ]);
 
 function kind(href: string, kind: RawLink["kind"] = "markdown-inline"): RawLink {
@@ -53,6 +55,25 @@ describe("extractHtmlLinks", () => {
 });
 
 describe("resolveLink", () => {
+  it("resolves Hugo extensionless and _index links", () => {
+    expect(resolveLink("/workloads/pods/", "index.md", corpus)).toEqual({ path: "workloads/pods.md" });
+    expect(resolveLink("/workloads/controllers/", "index.md", corpus)).toEqual({
+      path: "workloads/controllers/_index.md",
+    });
+  });
+
+  it("drops leading site segments from /-rooted links", () => {
+    expect(resolveLink("/docs/concepts/workloads/pods/#phase", "index.md", corpus)).toEqual({
+      path: "workloads/pods.md",
+      anchor: "phase",
+    });
+    expect(resolveLink("/docs/nowhere/missing/", "index.md", corpus)).toBeNull();
+  });
+
+  it("does not strip segments from relative links", () => {
+    expect(resolveLink("docs/workloads/pods.md", "index.md", corpus)).toBeNull();
+  });
+
   it("resolves a plain relative path", () => {
     expect(resolveLink("payments.md", "guide/index.md", corpus)).toEqual({ path: "guide/payments.md" });
   });
