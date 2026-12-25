@@ -438,9 +438,9 @@ export async function createKiaraMcpServer(options: KiaraMcpOptions): Promise<Mc
       title: "Kiara keyword search",
       description:
         "Search the local docs knowledge base (Kiara index). Use this INSTEAD of grep/rg/find for any question about the docs: " +
-        "it ranks whole files by relevance (BM25F over titles, headings and body), forgives typos, understands synonyms, and " +
-        "returns the best matching paragraphs with line numbers in a few milliseconds. Ask in natural language or keywords. " +
-        "Then open only the files you need with get_document (or read the given lines).",
+        "it ranks whole files by relevance, forgives typos, understands synonyms, re-ranks natural-language questions by " +
+        "meaning, and returns the best matching paragraphs with line numbers in a few milliseconds. Ask full questions or " +
+        "keywords. Then open only the files you need with get_document (or read the given lines).",
       inputSchema: {
         query: z
           .string()

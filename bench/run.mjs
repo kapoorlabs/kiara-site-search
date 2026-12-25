@@ -99,4 +99,5 @@ mkdirSync(RESULTS, { recursive: true });
 writeFileSync(RESULTS + "latest.json", JSON.stringify(rows, null, 2) + "\n");
 writeFileSync(RESULTS + "latest.md", md);
 console.log(md);
-process.exit(0);
+// Let the event loop drain: process.exit() aborts inside onnxruntime's native destructors.
+process.exitCode = 0;

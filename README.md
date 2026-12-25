@@ -169,6 +169,49 @@ Pass `"content": "full"` to also get each whole file.
 | `list_documents` | See everything that's available |
 | `get_document` | Read one file in full |
 
+### Why not just let the agent grep?
+
+Agents search docs with `grep`/`rg` by default. On the Kubernetes docs (1,792 files, 50 real questions),
+the agent finds the right file far more often with Kiara, gets the answer ~6× faster than `rg`, and reads ~100× less text:
+
+| Asked as… | Kiara | BM25 | rg / grep |
+| --- | :-: | :-: | :-: |
+| Questions ("how do I…?") | **0.74** | 0.63 | 0.19 |
+| Keywords | **0.84** | 0.79 | 0.49 |
+| Keywords with typos | **0.85** | 0.70 | 0.50 |
+| Scientific claims (SciFact, 5,183 abstracts) | **0.74** | 0.68 | 0.03 |
+
+<sub>nDCG@10, higher is better.</sub>
+
+| Per search (Kubernetes docs) | Kiara | rg | grep |
+| --- | :-: | :-: | :-: |
+| Time (p95) | **9 ms** | 56 ms | 1,249 ms |
+| Text the agent has to read (median) | **~1.5k tokens** | ~165k tokens | ~165k tokens |
+| Right file in what it reads | **90%** | 28% | 28% |
+
+Reproduce it yourself with `npm run bench` (results land in `bench/results/latest.md`).
+
+### Tell your agent to use it
+
+Add this to your `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md`:
+
+```markdown
+## Searching the docs
+Use the `search` tool from the `my-docs` MCP server for any question about the docs.
+Do not grep or read files blindly: search first, then open only the files it returns
+(with `get_document` or the given line numbers).
+```
+
+### Smarter answers to questions
+
+When `@huggingface/transformers` is installed (it comes with `npm install`), Kiara also re-ranks
+**full questions** by meaning with a small local model (bge-small, nothing leaves your machine).
+The first run embeds your docs in the background (about 2 minutes for 1,800 files) and caches the
+result in `~/.cache/kiara-mcp`; searches work immediately and get smarter once it finishes.
+Keyword searches never wait for it.
+
+Prefer a lighter install? Use `--no-semantic`, or install with `npm install --omit=optional`.
+
 Everything runs locally: your docs never leave your machine.
 
 ---
@@ -352,12 +395,15 @@ npx kiara-mcp ./docs --synonyms synonyms.txt
 **Fast:** under 10 ms per search across 1,000 paragraphs, measured in the
 visitor's browser.
 
+**Beats grep for agents:** finds the right file more often than BM25 and `rg` on real
+questions, keywords and typos. See [the benchmark](#why-not-just-let-the-agent-grep).
+
 **Great for:** docs sites, handbooks, internal wikis, blogs, and agent
 knowledge bases. Use it anywhere you ship files and want search that just
 works.
 
-**Not for:** huge corpora that need deep semantic ("meaning") search. For
-that, pair it with [kiara-rag](https://github.com/kapoorlabs/kiara-rag).
+**Not for:** millions of documents or full RAG pipelines. For those, pair it with
+[kiara-rag](https://github.com/kapoorlabs/kiara-rag).
 
 ---
 
@@ -383,6 +429,9 @@ kiara-viz   <docs-or-okf-dir> [options]   write an interactive map of your docs
 | `--no-normalize` | ✅ | ✅ | Exact-word matching only (no synonyms or word stemming) |
 | `--graph-depth section` | ✅ | ✅ | Smaller index: match sections instead of paragraphs |
 | `--max-file-chars <n>` | | ✅ | Cap how much file text is sent to the agent |
+| `--no-semantic` | | ✅ | Keyword ranking only (skip meaning-based re-ranking of questions) |
+| `--semantic-cache <dir>` | | ✅ | Where to cache document embeddings (default `~/.cache/kiara-mcp`) |
+| `--wait-semantic` | | ✅ | Wait for embeddings before answering the first search |
 
 `kiara-viz` options:
 
