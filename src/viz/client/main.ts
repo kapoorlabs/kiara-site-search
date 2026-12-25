@@ -1,5 +1,5 @@
 import { createGraph } from "./graph.js";
-import { buildModel, withNeighbours } from "./model.js";
+import { buildModel, visibleIds } from "./model.js";
 import { createReader } from "./reader.js";
 import { createSearch, type SearchOutcome } from "./search.js";
 import { createSidebar } from "./sidebar.js";
@@ -131,21 +131,8 @@ function start(): void {
   let linkedOnly = false;
   let searchMatches: Set<string> | null = null;
   function applyFilters(): void {
-    const narrowed = hiddenGroups.size > 0 || linkedOnly;
-    if (!searchMatches && !narrowed) {
-      graph.setFilter(null, null);
-      updateStats();
-      return;
-    }
-    const base = searchMatches ? withNeighbours(model, searchMatches) : new Set(model.nodes.map((n) => n.id));
-    const visible = new Set<string>();
-    for (const node of model.nodes) {
-      if (!base.has(node.id)) continue;
-      if (hiddenGroups.has(node.group)) continue;
-      if (linkedOnly && node.out.length + node.inc.length === 0) continue;
-      visible.add(node.id);
-    }
-    graph.setFilter(visible, searchMatches);
+    const visible = visibleIds(model, { search: searchMatches, hiddenGroups, linkedOnly });
+    graph.setFilter(visible, visible ? searchMatches : null);
     updateStats();
   }
 

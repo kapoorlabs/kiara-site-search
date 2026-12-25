@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildVizData, fileImageLoader, renderGraphHtml, renderVizPage } from "../src/viz/render.js";
 import { loadKnowledgeSource } from "../src/okf/source.js";
-import { buildModel, withNeighbours } from "../src/viz/client/model.js";
+import { buildModel, daysBefore, degreeOf, filterFacets, neighbourhood, visibleIds, withNeighbours } from "../src/viz/client/model.js";
 import { plainText } from "../src/viz/client/search.js";
 
 const dirs: string[] = [];
@@ -264,5 +264,80 @@ describe("filter data", () => {
     });
     expect(data.nodes.find((n) => n.id === "guide/a.md")!.updated).toBe("2026-12-01");
     expect(data.nodes.find((n) => n.id === "guide/b.md")!.updated).toBeUndefined();
+  });
+});
+
+describe("viewer filters", () => {
+  const node = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    title: id,
+    group: id.split("/")[0],
+    format: "markdown" as const,
+    html: "",
+    ...extra,
+  });
+  // a -> b -> c -> d, e alone
+  const model = buildModel({
+    title: "t",
+    nodes: [
+      node("x/a", { meta: { kind: "concept", reviewers: "ann, bob" }, updated: "2026-01-10" }),
+      node("x/b", { meta: { kind: "concept" }, updated: "2026-03-01", broken: ["gone.md"] }),
+      node("y/c", { meta: { kind: "task" }, updated: "2026-02-01" }),
+      node("y/d", { meta: { kind: "concept, task" } }),
+      node("z/e"),
+    ],
+    edges: [
+      { from: "x/a", to: "x/b", labels: [] },
+      { from: "x/b", to: "y/c", labels: [] },
+      { from: "y/c", to: "y/d", labels: [] },
+    ],
+  } as never);
+  const ids = (set: Set<string> | null) => (set ? [...set].sort() : null);
+
+  it("returns null when nothing narrows the graph", () => {
+    expect(visibleIds(model, {})).toBeNull();
+    expect(visibleIds(model, { minLinks: 0, field: { name: "kind", values: new Set() } })).toBeNull();
+  });
+
+  it("focuses on a file and its 1- or 2-hop neighbourhood, both directions", () => {
+    expect(ids(neighbourhood(model, "y/c", 1))).toEqual(["x/b", "y/c", "y/d"]);
+    expect(ids(visibleIds(model, { focus: { id: "y/c", hops: 2 } }))).toEqual(["x/a", "x/b", "y/c", "y/d"]);
+  });
+
+  it("filters by minimum links, linked-only and folders", () => {
+    expect(degreeOf(model.byId.get("x/b")!)).toBe(2);
+    expect(ids(visibleIds(model, { minLinks: 2 }))).toEqual(["x/b", "y/c"]);
+    expect(ids(visibleIds(model, { linkedOnly: true, hiddenGroups: new Set(["y"]) }))).toEqual(["x/a", "x/b"]);
+  });
+
+  it("filters by front-matter values, change date and broken links", () => {
+    expect(ids(visibleIds(model, { field: { name: "kind", values: new Set(["task"]) } }))).toEqual(["y/c", "y/d"]);
+    expect(ids(visibleIds(model, { changedSince: "2026-02-01" }))).toEqual(["x/b", "y/c"]);
+    expect(ids(visibleIds(model, { brokenOnly: true }))).toEqual(["x/b"]);
+  });
+
+  it("composes filters with search (AND)", () => {
+    const search = new Set(["x/a"]);
+    expect(ids(visibleIds(model, { search }))).toEqual(["x/a", "x/b"]);
+    expect(ids(visibleIds(model, { search, brokenOnly: true }))).toEqual(["x/b"]);
+  });
+
+  it("detects useful facets and skips near-unique fields", () => {
+    const facets = filterFacets(model);
+    expect(facets.maxLinks).toBe(2);
+    expect(facets.brokenFiles).toBe(1);
+    expect(facets.newest).toBe("2026-03-01");
+    expect(facets.fields.map((f) => f.name)).toEqual(["kind"]);
+    expect(facets.fields[0].values[0]).toEqual(["concept", 3]);
+    expect(daysBefore("2026-03-01", 30)).toBe("2026-01-30");
+  });
+
+  it("reports no date facet when every file has the same date", () => {
+    const same = buildModel({
+      title: "t",
+      nodes: [node("a/1", { updated: "2026-01-01" }), node("a/2", { updated: "2026-01-01" })],
+      edges: [],
+    } as never);
+    expect(filterFacets(same).newest).toBeNull();
   });
 });
