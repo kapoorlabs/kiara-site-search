@@ -75,6 +75,8 @@ async function loadBench() {
   ].filter(Boolean);
   const sf = nd("scifact", "natural", "kiara");
   if (sf != null) $("#board-kiara").textContent = sf.toFixed(2);
+  const sfLex = nd("scifact", "natural", "kiara-lexical");
+  if (sfLex != null) $("#board-lex").textContent = sfLex.toFixed(2);
   if (extra.length) $("#bench-note").insertAdjacentHTML("afterbegin", `Relevance for Kiara vs ripgrep elsewhere: ${extra.join(" · ")}. `);
 }
 void loadBench();

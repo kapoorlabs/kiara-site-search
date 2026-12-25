@@ -8,7 +8,9 @@ node_modules/
 demo/public/docs-graph.html
 src/viz/assets/
 bench/.cache/
-bench/results/
+bench/results/*
+!bench/results/latest.md
+!bench/results/latest.json
 .lead-dev/*
 !.lead-dev/goals*.md
 site/public/data/k8s.json

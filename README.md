@@ -10,7 +10,7 @@ grepping and reading whole files.
 
 **[▶ Try the live demo](https://kapoorlabs.github.io/kiara-site-search/)**: grep vs Kiara on the full Kubernetes docs, running in your browser.
 
-On the public [BEIR SciFact](#proof) benchmark it scores **0.74 nDCG@10**, above every system in the BEIR paper, neural ones included.
+On the public [BEIR SciFact](#proof) benchmark it scores **0.74 nDCG@10**, above every system in the BEIR paper, neural ones included ([full results](./bench/README.md)).
 
 [![npm version](https://img.shields.io/npm/v/@kapoorlabs/kiara-site-search.svg)](https://www.npmjs.com/package/@kapoorlabs/kiara-site-search)
 [![CI](https://github.com/kapoorlabs/kiara-site-search/actions/workflows/ci.yml/badge.svg)](https://github.com/kapoorlabs/kiara-site-search/actions/workflows/ci.yml)
@@ -131,8 +131,9 @@ there's no build step and nothing to keep in sync.
 
 ## Proof
 
-Everything below is reproducible with `npm run bench`; the questions, relevance labels and scripts are
-in [`bench/`](./bench). Each of the 50 Kubernetes questions is asked three ways, and the public
+Everything below is reproducible with `npm run bench`. The method, questions, relevance labels and
+full results are published in [`bench/README.md`](./bench/README.md) and
+[`bench/results/latest.md`](./bench/results/latest.md). Each of the 50 Kubernetes questions is asked three ways, and the public
 [SciFact](https://github.com/beir-cellar/beir) set checks that the results hold beyond one corpus.
 
 **On a public benchmark.** [BEIR](https://github.com/beir-cellar/beir) SciFact has 300 scientific claims
@@ -142,7 +143,8 @@ standard test split. Every other score is as published in the
 
 | System | Kind | SciFact nDCG@10 |
 | --- | --- | :-: |
-| **Kiara** | **keyword index, no model** | **0.74** |
+| **Kiara** | **keyword index + 33M re-ranker on CPU** | **0.74** |
+| **Kiara, keyword index only** | **no model** | **0.69** |
 | BM25 + cross-encoder | neural re-ranker | 0.69 |
 | docT5query | neural document expansion | 0.68 |
 | ColBERT | neural late interaction | 0.67 |
@@ -152,8 +154,9 @@ standard test split. Every other score is as published in the
 | DPR | dense embeddings | 0.32 |
 | grep / ripgrep | our run | 0.03 |
 
-Today's large embedding models score in this same range, some a little higher. Kiara gets there without
-a model or a vector per page.
+Today's large embedding models score in this same range, some a little higher, but need a big model and a
+vector per page. Kiara's keyword index alone matches the neural re-ranker; its small local re-ranker
+(bge-small, 8-bit, runs on CPU, optional) takes it to the top.
 
 **Does the right page come first?** nDCG@10, higher is better:
 

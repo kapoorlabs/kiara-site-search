@@ -193,11 +193,14 @@ open only the files it returns.</code></pre>
       <h3 class="num-h">On a public benchmark anyone can check</h3>
       <p class="sub">
         <a href="https://github.com/beir-cellar/beir">BEIR</a> SciFact: 300 scientific claims against 5,183 abstracts,
-        scored with the standard nDCG@10. Every other score below is as published in the
-        <a href="https://arxiv.org/abs/2104.08663">BEIR paper</a>.
+        with answers labelled by experts, not by us. Scored with the standard nDCG@10. Other systems’ scores are as
+        published in the <a href="https://arxiv.org/abs/2104.08663">BEIR paper</a>; ours are in
+        <a href="https://github.com/kapoorlabs/kiara-site-search/blob/main/bench/README.md">our published results</a>,
+        with the steps to rerun them.
       </p>
       <ol class="board" id="board" aria-label="SciFact nDCG@10, higher is better">
-        <li class="kiara" style="--s:0.737"><span class="who">Kiara <em>no model, no GPU</em></span><span class="bar"></span><b id="board-kiara">0.74</b></li>
+        <li class="kiara" style="--s:0.737"><span class="who">Kiara <em>MCP server · 33M model on CPU</em></span><span class="bar"></span><b id="board-kiara">0.74</b></li>
+        <li class="kiara lex" style="--s:0.689"><span class="who">Kiara, keyword index only <em>no model · this demo</em></span><span class="bar"></span><b id="board-lex">0.69</b></li>
         <li style="--s:0.688"><span class="who">BM25 + cross-encoder <em>neural re-ranker</em></span><span class="bar"></span><b>0.69</b></li>
         <li style="--s:0.675"><span class="who">docT5query <em>neural expansion</em></span><span class="bar"></span><b>0.68</b></li>
         <li style="--s:0.671"><span class="who">ColBERT <em>neural</em></span><span class="bar"></span><b>0.67</b></li>
@@ -208,8 +211,9 @@ open only the files it returns.</code></pre>
         <li class="grep" style="--s:0.031"><span class="who">grep / ripgrep <em>our run</em></span><span class="bar"></span><b>0.03</b></li>
       </ol>
       <p class="fine board-note">
-        The paper’s systems date from 2021; today’s large embedding models score in this same range, some a little higher,
-        but they need a model and a vector for every page. Kiara gets there with a keyword index.
+        The paper’s systems date from 2021. Today’s large embedding models score in this same range, some a little higher,
+        but they need a big model and a vector for every page. Kiara’s keyword index alone matches the neural re-ranker;
+        its tiny local re-ranker takes it to the top.
       </p>
 
       <h3 class="num-h">On the Kubernetes docs, what your agent actually pays</h3>
@@ -229,8 +233,8 @@ open only the files it returns.</code></pre>
         </table>
       </div>
       <p class="fine" id="bench-note">
-        Rerun it yourself with <code>npm run bench</code>. Method, questions and labels are in
-        <a href="https://github.com/kapoorlabs/kiara-site-search/tree/main/bench">bench/</a>.
+        Rerun it yourself with <code>npm run bench</code>. Method, questions, labels and full results are
+        <a href="https://github.com/kapoorlabs/kiara-site-search/blob/main/bench/README.md">published here</a>.
       </p>
     </section>
 

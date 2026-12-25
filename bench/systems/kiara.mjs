@@ -15,21 +15,24 @@ function parse(result, relevantPaths) {
   return { ranked, payloadChars: text.length };
 }
 
-/** mode: "memory" | "stdio" */
+/** mode: "memory" | "stdio" | "lexical" (in-memory, keyword index only: no embedding model). */
 export function kiaraSystem(mode) {
+  const lexical = mode === "lexical";
   let client, server;
   return {
-    name: mode === "memory" ? "kiara" : "kiara-stdio",
+    name: mode === "memory" ? "kiara" : lexical ? "kiara-lexical" : "kiara-stdio",
     async setup(ds) {
       // Pre-warm the semantic vector cache (untimed): measured startup is the warm-cache start.
-      const w0 = performance.now();
-      const warm = await createKiaraMcpServer({ target: ds.docsDir, log: () => {}, semanticCacheDir: CACHE_DIR, waitForSemantic: true });
-      await warm.close();
-      console.error("semantic prewarm ms", Math.round(performance.now() - w0));
+      if (!lexical) {
+        const w0 = performance.now();
+        const warm = await createKiaraMcpServer({ target: ds.docsDir, log: () => {}, semanticCacheDir: CACHE_DIR, waitForSemantic: true });
+        await warm.close();
+        console.error("semantic prewarm ms", Math.round(performance.now() - w0));
+      }
       const t0 = performance.now();
       client = new Client({ name: "bench", version: "1" });
-      if (mode === "memory") {
-        server = await createKiaraMcpServer({ target: ds.docsDir, log: () => {}, semanticCacheDir: CACHE_DIR });
+      if (mode !== "stdio") {
+        server = await createKiaraMcpServer({ target: ds.docsDir, log: () => {}, semanticCacheDir: CACHE_DIR, semantic: !lexical });
         const [a, b] = InMemoryTransport.createLinkedPair();
         await server.connect(a);
         await client.connect(b);

@@ -247,6 +247,8 @@ tr.kiara td span.best { background: linear-gradient(var(--hl), var(--hl)) no-rep
 .board b { font: 500 1.05rem var(--serif); text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .board li.kiara .who, .board li.kiara b { color: var(--ink); font-weight: 650; }
 .board li.kiara .bar { background: var(--hl); box-shadow: inset 0 -3px 0 rgba(168, 70, 31, 0.35); height: 14px; }
+.board li.kiara.lex .bar { background: color-mix(in srgb, var(--hl) 55%, var(--edge)); box-shadow: none; height: 10px; }
+.board li.kiara.lex .who, .board li.kiara.lex b { font-weight: 550; }
 .board li.grep .bar { min-width: 3px; }
 .board-note { text-align: left; margin: 14px 0 0; max-width: 860px; }
 .corpus { margin: 14px 0 0; color: var(--ink-2); font-size: 0.98rem; }

@@ -1,5 +1,6 @@
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { cpus, totalmem, platform, release } from "node:os";
 import { loadK8s, loadSciFact } from "./lib/datasets.mjs";
 import { ndcgAt, recallAt, mrrAt, percentile, mean, median } from "./lib/metrics.mjs";
 import { grepSystem } from "./systems/grep.mjs";
@@ -20,12 +21,12 @@ const sysIdx = process.argv.indexOf("--systems");
 const onlySystems = sysIdx >= 0 ? process.argv[sysIdx + 1].split(",") : null;
 
 const loaders = [["k8s", loadK8s], ["scifact", loadSciFact]].filter(([n]) => !only || n === only);
-const isKiara = (name) => name === "kiara" || name === "kiara-stdio";
+const isKiara = (name) => name.startsWith("kiara");
 const rows = [];
 
 for (const [, load] of loaders) {
   const ds = load();
-  const systems = [grepSystem("grep"), grepSystem("rg"), bm25System(), kiaraSystem("memory"), kiaraSystem("stdio")]
+  const systems = [grepSystem("grep"), grepSystem("rg"), bm25System(), kiaraSystem("memory"), kiaraSystem("lexical"), kiaraSystem("stdio")]
     .filter((s) => !(ds.name === "scifact" && s.name === "kiara-stdio"))
     .filter((s) => !onlySystems || onlySystems.includes(s.name));
   for (const sys of systems) {
@@ -84,7 +85,8 @@ for (const r of rows) {
   if (!g) groups.push((g = { key, rows: [], n: r.queries }));
   g.rows.push(r);
 }
-let md = "";
+const env = `${cpus()[0]?.model ?? "unknown CPU"}, ${Math.round(totalmem() / 2 ** 30)} GB RAM, ${platform()} ${release()}, Node ${process.version}`;
+let md = `# Benchmark results\n\nRun ${new Date().toISOString().slice(0, 10)} on ${env}. Method and how to rerun: [bench/README.md](../README.md).\n\n`;
 for (const g of groups) {
   md += `## ${g.key} (${g.n} queries)\n\n`;
   md += "| system | nDCG@10 | R@5 | MRR@10 | p50 ms | p95 ms | payload tok (median) | rel-2 in payload | startup ms |\n";
