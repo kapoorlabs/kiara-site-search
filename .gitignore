@@ -6,3 +6,4 @@ demo/public/search-index.json
 dist/
 node_modules/
 demo/public/docs-graph.html
+src/viz/assets/

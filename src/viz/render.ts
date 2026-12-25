@@ -6,8 +6,14 @@
 import { readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, extname, join, posix } from "node:path";
+import hljs from "highlight.js/lib/common";
 import { Marked } from "marked";
 import { buildGraph } from "../graph/builder.js";
+import { bundleFromGraph } from "../graph/project.js";
+import { buildPipelineMeta } from "../pipeline/normalize.js";
+import { DEFAULT_STOPWORDS } from "../pipeline/stopwords.js";
+import { DEFAULT_SYNONYM_GROUPS } from "../pipeline/synonyms.js";
+import type { SiteSearchBundleV2 } from "../types.js";
 import { resolveLink } from "../graph/links.js";
 import { parseFrontMatterBlock, scalarText } from "../okf/frontmatter.js";
 import type { IndexDocument } from "../indexer.js";
@@ -41,6 +47,8 @@ export interface VizData {
   readonly title: string;
   readonly nodes: readonly VizNode[];
   readonly edges: readonly VizEdge[];
+  /** Full-text Kiara index over the same files (powers typo-tolerant search). */
+  readonly search?: SiteSearchBundleV2;
 }
 
 export interface VizOptions {
@@ -57,6 +65,8 @@ export interface VizOptions {
    * `src` unchanged). Keeps the page self-contained when it is moved.
    */
   readonly loadImage?: (path: string, src: string) => string | undefined;
+  /** Embed a full-text search index (default true; false = title search only). */
+  readonly search?: boolean;
 }
 
 export interface VizPageOptions {
@@ -174,6 +184,54 @@ function edgeLabelFor(text: string): string {
   return /^[\w./-]+\.(?:md|markdown|html?)(?:#[\w-]*)?$/i.test(text) || (!/\s/.test(text) && text.includes("/")) ? "links to" : text;
 }
 
+const CODE_BLOCK = /<pre><code(?: class="language-([\w+#.-]+)")?>([\s\S]*?)<\/code><\/pre>/g;
+const CALLOUT_START = /<blockquote>\s*<p>\[!([\w-]+)\]([+-]?)[ \t]*([^\n<]*)(?:\n|(?=<\/p>))/g;
+const BLOCKQUOTE_TAG = /<\/?blockquote>/g;
+
+/** Syntax-highlight fenced code at build time (no client-side highlighter). */
+function highlightCode(html: string): string {
+  return html.replace(CODE_BLOCK, (whole, language: string | undefined, code: string) => {
+    if (!language || !hljs.getLanguage(language)) return whole;
+    try {
+      const value = hljs.highlight(decodeEntities(code), { language, ignoreIllegals: true }).value;
+      return `<pre><code class="hljs language-${language}">${value}</code></pre>`;
+    } catch {
+      return whole;
+    }
+  });
+}
+
+/** Obsidian/GitHub callouts: `> [!note] Title` blockquotes become styled boxes. */
+function callouts(html: string): string {
+  let result = "";
+  let cursor = 0;
+  CALLOUT_START.lastIndex = 0;
+  for (let match = CALLOUT_START.exec(html); match; match = CALLOUT_START.exec(html)) {
+    // Find the blockquote's matching close tag (callouts may nest quotes).
+    BLOCKQUOTE_TAG.lastIndex = match.index + "<blockquote>".length;
+    let depth = 1;
+    let end = -1;
+    for (let tag = BLOCKQUOTE_TAG.exec(html); tag; tag = BLOCKQUOTE_TAG.exec(html)) {
+      depth += tag[0] === "<blockquote>" ? 1 : -1;
+      if (depth === 0) {
+        end = tag.index;
+        break;
+      }
+    }
+    if (end < 0) break;
+    const type = match[1]!.toLowerCase();
+    const title = match[3]!.trim() || type.charAt(0).toUpperCase() + type.slice(1);
+    const rest = html.slice(match.index + match[0].length, end).replace(/^<\/p>\s*/, "");
+    const body = rest.trim() ? (rest.startsWith("<") ? rest : `<p>${rest}`) : "";
+    result +=
+      html.slice(cursor, match.index) +
+      `<div class="callout callout-${escapeAttr(type)}" role="note"><p class="callout-title">${title}</p>${body}</div>`;
+    cursor = end + "</blockquote>".length;
+    CALLOUT_START.lastIndex = cursor;
+  }
+  return result + html.slice(cursor);
+}
+
 function renderMarkdown(content: string): RenderedDoc {
   const { data, body } = parseFrontMatterBlock(content);
   const meta: Record<string, string> = {};
@@ -183,9 +241,13 @@ function renderMarkdown(content: string): RenderedDoc {
       : scalarText(value);
     if (text) meta[key] = text;
   }
-  const html = marked
-    .parse(body, { async: false })
-    .replace(MERMAID_CODE, (_whole, code: string) => `<pre class="mermaid">${code}</pre>`);
+  const html = highlightCode(
+    callouts(
+      marked
+        .parse(body, { async: false })
+        .replace(MERMAID_CODE, (_whole, code: string) => `<pre class="mermaid">${code}</pre>`),
+    ),
+  );
   const h1 = html.match(FIRST_H1);
   const title = scalarText(data?.title) ?? (h1 ? stripTags(h1[1]) : undefined);
   return { ...(title ? { title } : {}), meta, html, relations: relationsOf(data) };
@@ -259,6 +321,40 @@ function loadBundledMermaid(): string | false {
     }
   }
   return bundledMermaid;
+}
+
+interface ViewerAssets {
+  readonly viewer: string;
+  readonly app: string;
+  readonly reader: string;
+  readonly fonts: string;
+}
+let viewerAssetCache: ViewerAssets | undefined;
+/** The prebuilt browser client (see scripts/build-viewer.mjs). */
+function viewerAssets(): ViewerAssets {
+  if (!viewerAssetCache) {
+    const read = (name: string): string => {
+      try {
+        return readFileSync(new URL(`./assets/${name}`, import.meta.url), "utf8");
+      } catch {
+        throw new Error(
+          `kiara-viz: viewer asset "${name}" is missing — run \`npm run build:viewer\` first.`,
+        );
+      }
+    };
+    viewerAssetCache = {
+      viewer: read("viewer.js"),
+      app: read("app.css"),
+      reader: read("reader.css"),
+      fonts: read("fonts.css"),
+    };
+  }
+  return viewerAssetCache;
+}
+
+/** CSS that cannot close its `<style>`/`<script>` container early. */
+function styleText(css: string): string {
+  return css.replace(/<\/(style|script)/gi, "<\\/$1");
 }
 
 /** A `<script>` element for arbitrary JS that cannot terminate early. */
@@ -372,6 +468,13 @@ export function buildVizData(documents: readonly IndexDocument[], options: VizOp
       const specific = labels.filter((label) => label !== "links to");
       return { from: edge.from, to: edge.to, labels: specific.length > 0 ? specific : labels };
     }),
+    ...(options.search === false
+      ? {}
+      : {
+          search: bundleFromGraph(graph, {
+            meta: buildPipelineMeta(DEFAULT_STOPWORDS, DEFAULT_SYNONYM_GROUPS),
+          }),
+        }),
   };
 }
 
@@ -395,7 +498,13 @@ export function renderGraphHtml(
 export function renderVizPage(data: VizData, options: VizPageOptions = {}): string {
   const needsMermaid = data.nodes.some((node) => node.diagrams);
   const mermaid = needsMermaid ? (options.mermaidScript ?? loadBundledMermaid()) : false;
-  return VIEWER_TEMPLATE.replace("__KIARA_TITLE__", () => escapeHtml(data.title))
+  const assets = viewerAssets();
+  const title = escapeHtml(data.title);
+  return VIEWER_TEMPLATE.replaceAll("__KIARA_TITLE__", () => title)
+    .replace("__KIARA_FONTS__", () => styleText(assets.fonts))
+    .replace("__KIARA_CSS__", () => styleText(assets.app))
+    .replace("__KIARA_READER_CSS__", () => styleText(assets.reader))
     .replace("__KIARA_DATA__", () => scriptJson(data))
-    .replace("__KIARA_MERMAID__", () => (mermaid ? inlineScript(mermaid) : ""));
+    .replace("__KIARA_MERMAID__", () => (mermaid ? inlineScript(mermaid) : ""))
+    .replace("__KIARA_APP__", () => inlineScript(assets.viewer));
 }

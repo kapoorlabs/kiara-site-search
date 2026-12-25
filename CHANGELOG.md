@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.7.0 — Search and read your docs map
+
+### Added
+- **Full-text search in `kiara-viz`.** Press `/` or Ctrl/⌘+K. It is typo
+  tolerant (`refnd` → *refund*), returns section-level results with
+  highlighted snippets, and supports keyboard navigation (↑/↓/Enter).
+- **The map shows only what matches.** While searching, the graph shrinks to
+  the matching files plus a few of their closest neighbours as faded context.
+- **An Obsidian-style layout.** A resizable, collapsible sidebar (Ctrl+\)
+  with Search, Files (grouped by folder) and Links tabs replaces the link
+  chips in the header.
+- **A reader designed for long reading.** It has a warm paper theme with a
+  dark toggle (remembered), embedded OFL fonts (Literata, Young Serif) and a
+  comfortable measure. Code gets syntax highlighting, and you get callouts
+  (`> [!note]`, `> [!tip]`, `> [!warning]` …) and task lists, plus a page
+  outline and labelled links to and from the page in the sidebar.
+- Closing the reader returns to the map focused on the file you just read.
+- Library: the `search` option on `buildVizData` (default `true`) embeds the
+  full-text index; pass `false` for title-only search.
+
+### Changed
+- Smoother, eased zoom; more fluid dragging; better-spaced nodes and
+  readable labels (60 fps on 300 files).
+- Pages are larger (about 330 KB without images) because the fonts and
+  search index are embedded. The page still works fully offline.
+
 ## 0.6.0 — Images and diagrams in the docs map
 
 ### Added

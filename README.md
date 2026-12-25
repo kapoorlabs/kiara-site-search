@@ -21,7 +21,7 @@ Typos forgiven · synonyms understood · no server · no API keys · no tracking
 | --- | --- | --- |
 | 🔍 **Add search to your docs site** | `kiara-index ./docs` | A search box that finds the right section even when visitors misspell or use different words, with no backend |
 | 🤖 **Let your AI agent search your docs** | `kiara-mcp ./docs` | A search tool for Claude Desktop, VS Code or any MCP client that returns the matching paragraph and the whole file |
-| 🕸️ **See how your docs connect** | `kiara-viz ./docs` | One HTML file with an interactive map of your docs: every file is a dot, every link an arrow. Click any file to read it |
+| 🕸️ **Explore and read your docs** | `kiara-viz ./docs` | One HTML file with a map of how your docs connect, typo-tolerant full-text search, and a comfortable paper-style reader. Works offline |
 | 📂 **Own your knowledge in an open format** | `kiara-index ./docs --okf` | Your docs as an [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) bundle: plain Markdown that any OKF tool can read, visualize or extend |
 
 All four start from the same thing you already have: **a folder of Markdown
@@ -175,74 +175,85 @@ Everything runs locally: your docs never leave your machine.
 
 ## 🕸️ Visualize your docs
 
-See your whole documentation set at a glance: what links to what, which
-pages are hubs, and which ones nobody links to. One command, and nothing to
-host:
+Turn any folder of Markdown or HTML into a **searchable, readable map** of
+your docs. One command, one file, nothing to host:
 
 ```bash
 npx kiara-viz ./docs
 # kiara-viz: 42 files, 118 links (docs) → docs-graph.html
 ```
 
-Open `docs-graph.html` in any browser, or attach it to a PR or wiki. It's a
-single file that works offline.
+Open `docs-graph.html` in any browser, or attach it to a PR or wiki. It works
+offline, even after you move or email it.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-graph.png" alt="Interactive graph: each doc is a coloured dot, arrows show links labelled 'source', 'superseded by' and 'Revenue'" width="820">
+  <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-graph.png" alt="A warm, paper-coloured page: a file tree on the left, and on the right a map where each doc is a coloured dot and arrows show how docs link to each other" width="820">
 </p>
 
-**What you see**
+**See how everything connects**
 
-- 🔵 **Files are nodes.** Each Markdown or HTML file is a dot, coloured by
-  folder (see the legend). Files with more links are bigger.
-- ➡️ **Links are labelled arrows.** An arrow points from the file that links
-  to the file it links to. The label tells you *why*: the link text people
-  click (`Revenue`), or the relationship for OKF bundles (`source`,
-  `superseded by`).
-- ✨ **Hover a file** to highlight its neighbours and read its link labels;
-  everything else fades out.
+- 🔵 **Every file is a dot**, coloured by folder. Hubs that many pages link to
+  are bigger, and pages nobody links to stand out at the edge.
+- ➡️ **Every link is an arrow** from the page that links to the page it points
+  at, labelled with the link text (`Revenue`) or the relationship
+  (`superseded by`).
+- ✨ **Hover** a file to light up its neighbours. **Scroll** to zoom smoothly,
+  **drag** files around, and the map settles back fluidly.
+- 📁 **The sidebar** lists every file by folder (**Files**) and every link
+  (**Links**), so long link lists never crowd the map. Hide it with
+  <kbd>Ctrl</kbd>+<kbd>\\</kbd>, or drag its edge to resize.
 
-**Read any file without leaving the map**
+**Find anything in seconds**
 
-Click a file and it opens right on top of the graph, fully rendered
-(headings, tables, code, links, **images and Mermaid diagrams**), with its
-connections listed above the text.
+Press <kbd>/</kbd> (or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd>) and type.
+Search covers the full text of every page, forgives typos, and jumps you to
+the right section:
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-reader.png" alt="A file opened over the graph: title and path, 'Links to' and 'Linked from' chips, rendered Markdown, and an X button at the top right" width="820">
+  <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-search.png" alt="Searching for the typo 'refnd': results for 'refund' with highlighted snippets in the sidebar, and the map shrunk to the six matching files plus their closest neighbours" width="820">
 </p>
 
-```mermaid
-flowchart LR
-    G["🕸️ Graph"] -- "click a file" --> R["📄 Rendered file<br/>+ its links"]
-    R -- "click a link" --> R2["📄 Linked file"]
-    R -- "✕ · Esc · Back" --> G
-    R2 -- "Back" --> R
-```
+- 🔤 **Typos are fine.** `refnd` finds *refund*, and the results say so.
+- 🎯 **Only what matters stays on the map.** Matching files are outlined, a
+  few of their closest neighbours stay as faded context, and everything else
+  disappears. Clear the search to get the whole map back.
+- 📍 **Results point to the section**, with the matching words highlighted.
+  Use <kbd>↑</kbd>/<kbd>↓</kbd> and <kbd>Enter</kbd> to open one without
+  touching the mouse.
 
-- **✕ (top right), Esc, or the browser's Back button** takes you straight back
-  to the graph, right where you were.
-- **Links inside the file** open the linked file in the same view, and Back
-  returns to the previous one. External links open in a new tab.
-- **Find a file** with the search box (press Enter to open the first match),
-  **drag** to rearrange, **scroll** to zoom, and use **Fit to screen** to see
-  everything again.
-- **Images and diagrams just work.** Local images (`![](img/arch.png)`) are
-  embedded into the page, and ` ```mermaid ` blocks render as diagrams that
-  follow light/dark mode. It all works offline, even after you move or email
-  the file. A diagram with a typo shows its source and the error instead of a
-  blank space.
+**Read in comfort**
+
+Click any file (on the map, in the sidebar, or in the results) to open it in a
+reader designed for long reading: a warm paper background, a book-style serif,
+and a comfortable line length. Prefer dark? Use the ☀️/🌙 button; your choice
+is remembered.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-diagrams.png" alt="A file opened in the reader showing a rendered Mermaid flowchart and sequence diagram, a clear error message for a broken diagram, and an embedded screenshot" width="820">
+  <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-reader.png" alt="The reader: a refunds guide set in a serif font on warm paper, with a tip callout, highlighted code, and an outline and list of links in the sidebar" width="820">
 </p>
 
-- **Share a link to one file:** the address ends in `#doc=path/to/file.md`,
-  so the page opens straight to that file.
+- 📝 **Everything renders:** headings, tables, task lists, syntax-highlighted
+  code, callouts (`> [!note]`, `> [!tip]`, `> [!warning]`), local images, and
+  ` ```mermaid ` diagrams that follow light/dark mode. A diagram with a typo
+  shows its source and the error instead of a blank space.
+- 🧭 **The sidebar follows along:** an outline of the page, plus every page it
+  links to and every page that links back, each with its link label.
+- 🔗 **Links just work.** Links to other docs open them in the reader, and
+  external links open in a new tab.
+- ✕ **Close with ✕, Esc, or the browser's Back button** to return to the map,
+  focused on the file you just read and its neighbours.
+- 📎 **Share one page:** the address ends in `#doc=path/to/file.md`, so the
+  page opens straight to that file.
 
-**Works on OKF bundles too.** Point it at any
-[Open Knowledge Format](#-own-your-knowledge-open-knowledge-format) folder and
-the arrows show how concepts relate:
+<p align="center">
+  <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-diagrams.png" alt="Dark mode reader showing a rendered Mermaid sequence diagram for how a refund flows" width="820">
+</p>
+
+**No special format needed.** Arrows come from the ordinary links you already
+write: `[Refunds](../guides/refunds.md)` in Markdown or `<a href>` in HTML. Folders of docs without any metadata work out of the
+box. Point it at an
+[Open Knowledge Format](#-own-your-knowledge-open-knowledge-format) bundle and
+the arrows also show how concepts relate:
 
 ```bash
 npx kiara-viz ./knowledge -o knowledge-map.html --title "Acme knowledge"

@@ -1,0 +1,286 @@
+import { createGraph } from "./graph.js";
+import { buildModel, withNeighbours } from "./model.js";
+import { createReader } from "./reader.js";
+import { createSearch, type SearchOutcome } from "./search.js";
+import { createSidebar } from "./sidebar.js";
+import { currentTheme, setTheme } from "./theme.js";
+import type { ClientData } from "./types.js";
+
+interface HistoryState {
+  readonly kiaraDoc: string;
+  readonly kiaraAnchor: string | null;
+  readonly depth: number;
+}
+
+const SIDEBAR_KEY = "kiara-viz-sidebar";
+
+function start(): void {
+  const data = JSON.parse(document.getElementById("kiara-data")!.textContent!) as ClientData;
+  const model = buildModel(data);
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const app = document.getElementById("app")!;
+  const input = document.querySelector<HTMLInputElement>("#q")!;
+  const stats = document.getElementById("stats")!;
+  const graphView = document.getElementById("graph-view")!;
+  const readerView = document.getElementById("reader")!;
+  const emptyState = document.getElementById("graph-empty")!;
+
+  // ---- sidebar open/closed + width ------------------------------------------
+  const sidebarToggle = document.getElementById("toggle-sidebar")!;
+  function setSidebar(open: boolean): void {
+    app.classList.toggle("sidebar-closed", !open);
+    sidebarToggle.setAttribute("aria-expanded", String(open));
+    try {
+      localStorage.setItem(SIDEBAR_KEY, open ? "open" : "closed");
+    } catch {
+      // ignore
+    }
+  }
+  let storedSidebar: string | null = null;
+  try {
+    storedSidebar = localStorage.getItem(SIDEBAR_KEY);
+  } catch {
+    // ignore
+  }
+  setSidebar(storedSidebar ? storedSidebar === "open" : window.innerWidth > 760);
+  sidebarToggle.addEventListener("click", () => setSidebar(app.classList.contains("sidebar-closed")));
+
+  const resizer = document.getElementById("resizer")!;
+  resizer.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    resizer.setPointerCapture(event.pointerId);
+    app.classList.add("resizing");
+    const move = (e: PointerEvent) => {
+      const width = Math.max(220, Math.min(560, e.clientX));
+      app.style.setProperty("--sidebar-w", `${width}px`);
+    };
+    const up = () => {
+      app.classList.remove("resizing");
+      resizer.removeEventListener("pointermove", move);
+      resizer.removeEventListener("pointerup", up);
+    };
+    resizer.addEventListener("pointermove", move);
+    resizer.addEventListener("pointerup", up);
+  });
+  resizer.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    const now = parseInt(getComputedStyle(app).getPropertyValue("--sidebar-w"), 10) || 300;
+    app.style.setProperty("--sidebar-w", `${Math.max(220, Math.min(560, now + (event.key === "ArrowLeft" ? -20 : 20)))}px`);
+  });
+
+  // ---- state ----------------------------------------------------------------
+  let outcome: SearchOutcome | null = null;
+  let opener: Element | null = null;
+  let depth = 0;
+  let closing = false;
+
+  const graph = createGraph(document.querySelector<SVGSVGElement>("#graph")!, model, {
+    reduceMotion,
+    onOpen: (id, from) => openDoc(id, undefined, from),
+  });
+
+  const sidebar = createSidebar(document.getElementById("sidebar")!, model, {
+    onOpen: (id, anchor) => openDoc(id, anchor, document.activeElement),
+    onTab: () => undefined,
+  });
+
+  const reader = createReader(readerView, model, {
+    reduceMotion,
+    fontsCss: document.getElementById("kiara-fonts")?.textContent ?? "",
+    readerCss: document.getElementById("kiara-reader-css")?.textContent ?? "",
+    onNavigate: (id, anchor) => openDoc(id, anchor),
+    onClose: () => closeReader(),
+    onLoaded: (doc, outline) => {
+      sidebar.setCurrent(doc, outline);
+      if (sidebar.tab() === "files" && !outcome) sidebar.showTab("links");
+    },
+  });
+
+  function updateStats(): void {
+    const shown = graph.visibleCount();
+    stats.textContent =
+      shown === model.nodes.length
+        ? `${model.nodes.length} files · ${model.edges.length} links`
+        : `${shown} of ${model.nodes.length} files`;
+  }
+
+  // ---- search ---------------------------------------------------------------
+  const runSearch = createSearch(model, data.search);
+  let searchSeq = 0;
+  let searchTimer = 0;
+  async function search(query: string): Promise<void> {
+    const seq = ++searchSeq;
+    if (!query.trim()) {
+      outcome = null;
+      sidebar.showResults(null);
+      graph.setFilter(null, null);
+      emptyState.hidden = true;
+      app.classList.remove("searching");
+      updateStats();
+      return;
+    }
+    sidebar.showResults(null, true);
+    const result = await runSearch(query);
+    if (seq !== searchSeq) return;
+    outcome = result;
+    app.classList.add("searching");
+    sidebar.showTab("search");
+    sidebar.showResults(result);
+    const matches = new Set(result.hits.map((hit) => hit.id));
+    graph.setFilter(withNeighbours(model, matches), matches);
+    emptyState.hidden = matches.size > 0;
+    updateStats();
+  }
+  input.addEventListener("input", () => {
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(() => void search(input.value), 120);
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      sidebar.moveActive(event.key === "ArrowDown" ? 1 : -1);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      window.clearTimeout(searchTimer);
+      void search(input.value).then(() => sidebar.openActive());
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      if (input.value) {
+        input.value = "";
+        void search("");
+      } else {
+        input.blur();
+      }
+    }
+  });
+  document.getElementById("clear-search")!.addEventListener("click", () => {
+    input.value = "";
+    void search("");
+    input.focus();
+  });
+
+  // ---- reader routing (deep links + back button) ----------------------------
+  function show(id: string, anchor?: string): void {
+    if (!model.byId.has(id)) return;
+    const wasHidden = readerView.hidden;
+    readerView.hidden = false;
+    graphView.hidden = true;
+    app.classList.add("reading");
+    graph.pause();
+    graph.setCurrent(id);
+    reader.show(id, anchor, outcome?.terms ?? []);
+    if (wasHidden) reader.focus();
+  }
+  function hide(): void {
+    if (readerView.hidden) return;
+    readerView.hidden = true;
+    graphView.hidden = false;
+    app.classList.remove("reading");
+    sidebar.setCurrent(null, []);
+    if (sidebar.tab() === "links") sidebar.showTab(outcome ? "search" : "files");
+    graph.resume();
+    graph.fit(false);
+    if (opener instanceof HTMLElement || opener instanceof SVGElement) opener.focus({ preventScroll: true });
+    opener = null;
+  }
+  function openDoc(id: string, anchor?: string, from?: Element | null): void {
+    if (!model.byId.has(id)) return;
+    if (readerView.hidden) opener = from ?? document.querySelector(`#nodes [data-id="${CSS.escape(id)}"]`);
+    depth++;
+    const state: HistoryState = { kiaraDoc: id, kiaraAnchor: anchor ?? null, depth };
+    history.pushState(state, "", `#doc=${encodeURIComponent(id)}${anchor ? `&at=${encodeURIComponent(anchor)}` : ""}`);
+    show(id, anchor);
+  }
+  function closeReader(): void {
+    if (depth > 0) {
+      closing = true;
+      history.go(-depth);
+      return;
+    }
+    history.replaceState(null, "", location.pathname + location.search);
+    hide();
+  }
+  window.addEventListener("popstate", (event) => {
+    const state = event.state as HistoryState | null;
+    if (closing) {
+      closing = false;
+      depth = 0;
+      if (state?.kiaraDoc) history.replaceState(null, "", location.pathname + location.search);
+      hide();
+      return;
+    }
+    if (state?.kiaraDoc && model.byId.has(state.kiaraDoc)) {
+      depth = state.depth;
+      show(state.kiaraDoc, state.kiaraAnchor ?? undefined);
+    } else {
+      depth = 0;
+      hide();
+    }
+  });
+
+  // ---- toolbar + keyboard ---------------------------------------------------
+  document.getElementById("fit")!.addEventListener("click", () => {
+    if (!readerView.hidden) closeReader();
+    else graph.fit(true);
+  });
+  const themeButton = document.getElementById("theme-toggle")!;
+  function syncThemeButton(): void {
+    const dark = currentTheme() === "dark";
+    themeButton.setAttribute("aria-pressed", String(dark));
+    themeButton.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
+    themeButton.title = dark ? "Light theme" : "Dark theme";
+  }
+  themeButton.addEventListener("click", () => {
+    setTheme(currentTheme() === "dark" ? "light" : "dark");
+    syncThemeButton();
+    reader.refresh();
+  });
+  syncThemeButton();
+
+  document.addEventListener("keydown", (event) => {
+    const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement;
+    if (event.key === "/" && !typing) {
+      event.preventDefault();
+      input.focus();
+      input.select();
+    } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      input.focus();
+      input.select();
+    } else if (event.key === "Escape" && !typing && !readerView.hidden) {
+      event.preventDefault();
+      closeReader();
+    } else if (event.key === "\\" && (event.metaKey || event.ctrlKey)) {
+      event.preventDefault();
+      setSidebar(app.classList.contains("sidebar-closed"));
+    }
+  });
+
+  // ---- legend ---------------------------------------------------------------
+  const legend = document.getElementById("legend")!;
+  model.groups.forEach((group, index) => {
+    const item = document.createElement("li");
+    const swatch = document.createElement("span");
+    swatch.className = "swatch";
+    swatch.style.setProperty("--node", `var(--g${index % 8})`);
+    item.append(swatch, group || "(root)");
+    legend.append(item);
+  });
+  legend.hidden = model.groups.length < 2;
+
+  updateStats();
+  const deep = /^#doc=([^&]+)(?:&at=(.+))?$/.exec(location.hash);
+  if (deep) {
+    const id = decodeURIComponent(deep[1]!);
+    const anchor = deep[2] ? decodeURIComponent(deep[2]) : undefined;
+    if (model.byId.has(id)) {
+      history.replaceState({ kiaraDoc: id, kiaraAnchor: anchor ?? null, depth: 0 } satisfies HistoryState, "", location.hash);
+      opener = document.querySelector(`#nodes [data-id="${CSS.escape(id)}"]`);
+      show(id, anchor);
+    }
+  }
+  document.documentElement.classList.add("ready");
+}
+
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+else start();

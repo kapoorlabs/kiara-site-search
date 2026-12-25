@@ -16,7 +16,7 @@ import { GraphBuilder } from "./graph.js";
 import { parseMarkdownTree, type HeadingTreeNode, type MarkdownBlock } from "./markdown-tree.js";
 import type { KnowledgeGraph } from "./model.js";
 
-export const GRAPH_GENERATOR = "kiara-site-search/0.6.0";
+export const GRAPH_GENERATOR = "kiara-site-search/0.7.0";
 
 export type GraphDepth = "paragraph" | "section";
 

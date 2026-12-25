@@ -35,7 +35,7 @@ import { createSiteSearch } from "../searcher.js";
 import type { FieldSpec, ScoredSearchRowV2, SiteSearchBundleV2 } from "../types.js";
 
 /** Server version reported during the MCP initialize handshake. */
-export const MCP_SERVER_VERSION = "0.6.0";
+export const MCP_SERVER_VERSION = "0.7.0";
 
 export interface KiaraMcpOptions {
   /** Docs directory (docs mode) or an OKF v0.3 bundle directory (OKF mode). */

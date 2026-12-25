@@ -1,6 +1,6 @@
 {
   "name": "@kapoorlabs/kiara-site-search",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Filter-first, private, in-process search for static sites: index Markdown or HTML once, ship a JSON bundle, search with typo-tolerant Kiara — no server, no tracking, no CDN calls.",
   "type": "module",
   "license": "MIT",
@@ -38,7 +38,8 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
+    "build:viewer": "node scripts/build-viewer.mjs",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && npm run build:viewer && tsc -p tsconfig.build.json && node -e \"require('node:fs').cpSync('src/viz/assets','dist/viz/assets',{recursive:true})\"",
     "test": "vitest run",
     "prepublishOnly": "npm run typecheck && npm test && npm run build",
     "index:demo": "npm run build && node dist/cli.js demo/docs -o demo/public/search-index.json --okf demo/knowledge --title \"Kiara demo docs\" --base-url /docs/",
@@ -50,13 +51,27 @@
   "dependencies": {
     "@kapoorlabs/kiara-ts": "^1.2.2",
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "highlight.js": "^11.13.0",
     "marked": "^18.4.4",
     "mermaid": "^13.0.0",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@fontsource/literata": "^5.3.1",
+    "@fontsource/young-serif": "^5.3.1",
+    "@types/d3-drag": "^3.0.7",
+    "@types/d3-force": "^3.0.10",
+    "@types/d3-selection": "^3.0.14",
+    "@types/d3-transition": "^3.0.9",
+    "@types/d3-zoom": "^3.0.9",
     "@types/node": "^24.0.0",
+    "d3-drag": "^3.0.1",
+    "d3-force": "^3.0.1",
+    "d3-selection": "^3.0.1",
+    "d3-transition": "^3.0.2",
+    "d3-zoom": "^3.0.1",
+    "esbuild": "^0.28.2",
     "typescript": "^5.6.0",
     "vite": "^6.0.0",
     "vitest": "^3.0.0"

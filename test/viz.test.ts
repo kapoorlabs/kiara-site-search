@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildVizData, fileImageLoader, renderGraphHtml, renderVizPage } from "../src/viz/render.js";
 import { loadKnowledgeSource } from "../src/okf/source.js";
+import { buildModel, withNeighbours } from "../src/viz/client/model.js";
+import { plainText } from "../src/viz/client/search.js";
 
 const dirs: string[] = [];
 afterAll(() => {
@@ -156,15 +158,81 @@ describe("images and diagrams", () => {
     expect(withDiagrams).toContain("atob(");
     expect(withDiagrams).not.toContain("MERMAID_STUB=1</script>");
     expect(renderGraphHtml([docs[1]!])).not.toContain("__KIARA_MERMAID__");
-    expect(renderGraphHtml([docs[1]!]).length).toBeLessThan(200_000);
+    expect(renderGraphHtml([docs[1]!]).length).toBeLessThan(450_000);
     expect(renderGraphHtml(docs).length).toBeGreaterThan(1_000_000);
   });
 
   it("ships viewer scripts that parse", () => {
     const page = renderVizPage(buildVizData(DOCS), { mermaidScript: "window.stub = 1;" });
     const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
-    expect(scripts.length).toBe(1);
+    expect(scripts.length).toBe(2);
     for (const script of scripts) expect(() => new Function(script)).not.toThrow();
     expect(page).not.toContain("window.stub");
+    expect(page).not.toMatch(/__KIARA_[A-Z_]+__/);
+    expect(page.match(/<title>([^<]*)</)![1]).toBe("Docs graph");
+    expect(page).toContain("@font-face");
+  });
+});
+
+describe("reader enrichments", () => {
+  it("embeds a full-text search index keyed by file path", () => {
+    const data = buildVizData(DOCS);
+    expect(data.search).toBeDefined();
+    expect(data.search!.version).toBe(2);
+    const paths = new Set(data.search!.rows.map((row) => row.path));
+    expect(paths).toContain("guides/payments.md");
+    expect(buildVizData(DOCS, { search: false }).search).toBeUndefined();
+  });
+
+  it("turns Obsidian callouts into styled boxes", () => {
+    const data = buildVizData([
+      { path: "c.md", content: "# C\n\n> [!warning] Mind the gap\n> Body **text**.\n\n> plain quote\n" },
+    ]);
+    const html = data.nodes[0]!.html;
+    expect(html).toContain('<div class="callout callout-warning" role="note"><p class="callout-title">Mind the gap</p>');
+    expect(html).toContain("<strong>text</strong>");
+    expect(html).toContain("<blockquote>\n<p>plain quote</p>");
+  });
+
+  it("syntax-highlights fenced code but leaves Mermaid alone", () => {
+    const data = buildVizData([
+      { path: "h.md", content: "# H\n\n```ts\nconst a = \"<b>\";\n```\n\n```mermaid\ngraph TD; A-->B\n```\n" },
+    ]);
+    const html = data.nodes[0]!.html;
+    expect(html).toContain('<code class="hljs language-ts"><span class="hljs-keyword">const</span>');
+    expect(html).toContain("&lt;b&gt;");
+    expect(html).toContain('<pre class="mermaid">');
+  });
+});
+
+describe("search snippets", () => {
+  it("read as prose, not Markdown", () => {
+    const text = plainText(
+      "| Option | Default |\n|---|---|\n| `enabled` | `true` |\n\n> [!note] Good\n> Body **bold** [link](x.md)\n- [x] Done",
+    );
+    expect(text).toBe("Option · Default · enabled · true · Good Body bold link Done");
+    expect(plainText("Call it:\n\n```ts\nawait refunds.create()\n```\n\nThen wait.")).toBe("Call it: Then wait.");
+    expect(plainText("```ts\nawait refunds.create()\n```")).toBe("await refunds.create()");
+  });
+});
+
+describe("search graph filter", () => {
+  const star = (spokes: number) =>
+    buildModel(
+      buildVizData([
+        { path: "hub.md", content: `# Hub\n\n${Array.from({ length: spokes }, (_, i) => `[s${i}](s${i}.md)`).join(" ")}` },
+        ...Array.from({ length: spokes }, (_, i) => ({ path: `s${i}.md`, content: `# S${i}` })),
+      ], { search: false }),
+    );
+
+  it("adds a bounded number of linked files as context", () => {
+    expect(withNeighbours(star(5), ["hub.md"]).size).toBe(6);
+    expect(withNeighbours(star(40), ["hub.md"]).size).toBe(13);
+  });
+
+  it("drops context entirely for broad queries", () => {
+    const model = star(40);
+    const many = Array.from({ length: 30 }, (_, i) => `s${i}.md`);
+    expect([...withNeighbours(model, many)].sort()).toEqual([...many].sort());
   });
 });

@@ -12,9 +12,11 @@ Usage:
 <dir> is a directory of Markdown/HTML files, or an Open Knowledge Format
 (OKF v0.3) bundle directory — detected automatically.
 
-Writes one self-contained HTML file (no server, no network): every file is a
-node, every link between files is a labelled arrow, and clicking a node opens
-the rendered file — images and Mermaid diagrams included. Press ✕ or Esc to return to the graph.
+Writes one self-contained HTML file (no server, no network): a searchable map
+of your docs plus a comfortable reader. Every file is a node, every link is a
+labelled arrow; search (typos welcome) narrows the map to what matches, and
+clicking a file opens it rendered — images, code, callouts and Mermaid
+diagrams included. Press ✕ or Esc to return to the map.
 
 Options:
   -o, --out <file>   Output HTML file (default: docs-graph.html)
