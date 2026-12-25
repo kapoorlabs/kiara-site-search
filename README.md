@@ -341,12 +341,31 @@ the right section:
   Use <kbd>↑</kbd>/<kbd>↓</kbd> and <kbd>Enter</kbd> to open one without
   touching the mouse.
 
+**Narrow down a big map**
+
+Dense maps get readable fast. Every filter combines with the others and with
+search, and the sidebar dims results for files a filter hides.
+
+- 🎯 **Focus on one file.** <kbd>Shift</kbd>+click a file, or press **Map around
+  this file** while reading it, to see only it and the files 1 or 2 links
+  away. Press ✕ or <kbd>Esc</kbd> to see everything again.
+- 📁 **Folders:** click a folder in the legend to hide or show it.
+- 🔗 **Linked only** hides pages nothing links to or from.
+- ↕️ **Spread / Dense:** the slider on the right gives files more room.
+- ⚙️ **More filters** (shown only when your docs have the data):
+  - **Links:** keep hubs with at least *N* links.
+  - **Front matter:** pick a value of a field your pages share, such as
+    `content_type: concept`.
+  - **Changed:** only files changed in the last 7, 30, 90 or 365 days (from git,
+    or file times outside git).
+  - **Broken links:** pages whose relative links point at files that don't exist.
+
 **Read in comfort**
 
 Click any file (on the map, in the sidebar, or in the results) to open it in a
 reader designed for long reading: a warm paper background, a book-style serif,
-and a comfortable line length. Prefer dark? Use the ☀️/🌙 button; your choice
-is remembered.
+and text that uses the whole window, even on a wide monitor. Prefer dark? Use
+the ☀️/🌙 button; your choice is remembered.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/viz-reader.png" alt="The reader: a refunds guide set in a serif font on warm paper, with a tip callout, highlighted code, and an outline and list of links in the sidebar" width="820">

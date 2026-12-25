@@ -936,3 +936,13 @@ main {
 .more-row input[type="checkbox"] { margin: 0; accent-color: var(--accent); }
 .more-row select:focus-visible,
 .more-row input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* search results whose file a filter hides on the map */
+.result.filtered-out { opacity: 0.5; }
+.result.filtered-out .result-path::after {
+  content: " · hidden by filters";
+  font-family: var(--font-ui);
+  font-style: italic;
+}
+.result.filtered-out:hover,
+.result.filtered-out.active { opacity: 0.85; }

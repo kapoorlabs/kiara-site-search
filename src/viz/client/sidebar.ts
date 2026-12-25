@@ -17,6 +17,8 @@ export interface Sidebar {
   /** Keyboard: move the active search result. */
   moveActive(delta: number): void;
   openActive(): boolean;
+  /** Files the map currently shows (null = all); results for other files are dimmed. */
+  setVisible(visible: ReadonlySet<string> | null): void;
 }
 
 export interface OutlineItem {
@@ -72,6 +74,14 @@ export function createSidebar(root: HTMLElement, model: Model, options: SidebarO
   let activeTab: Tab = "files";
   let activeResult = -1;
   let resultButtons: HTMLButtonElement[] = [];
+  let visibleIds: ReadonlySet<string> | null = null;
+  function paintVisible(): void {
+    for (const button of resultButtons) {
+      const hidden = visibleIds !== null && !visibleIds.has(button.dataset.id ?? "");
+      button.classList.toggle("filtered-out", hidden);
+      button.title = hidden ? "Hidden on the map by your filters" : "";
+    }
+  }
 
   function showTab(tab: Tab): void {
     activeTab = tab;
@@ -188,7 +198,7 @@ export function createSidebar(root: HTMLElement, model: Model, options: SidebarO
       swatch.style.setProperty("--node", `var(--g${node.groupIndex % 8})`);
       const button = h(
         "button",
-        { class: "result", type: "button", "data-index": String(index) },
+        { class: "result", type: "button", "data-index": String(index), "data-id": hit.id },
         h("span", { class: "result-title" }, swatch, highlighted(hit.title, outcome.terms)),
         ...(hit.section ? [h("span", { class: "result-section" }, shorten(hit.section, 80))] : []),
         h("span", { class: "result-snippet" }, highlighted(hit.snippet, outcome.terms)),
@@ -199,6 +209,7 @@ export function createSidebar(root: HTMLElement, model: Model, options: SidebarO
       list.append(h("li", {}, button));
     });
     panel.append(list);
+    paintVisible();
   }
 
   function moveActive(delta: number): void {
@@ -284,5 +295,9 @@ export function createSidebar(root: HTMLElement, model: Model, options: SidebarO
   showTab("files");
   showResults(null);
   setCurrent(null, []);
-  return { showTab, tab: () => activeTab, showResults, setCurrent, moveActive, openActive };
+  function setVisible(visible: ReadonlySet<string> | null): void {
+    visibleIds = visible;
+    paintVisible();
+  }
+  return { showTab, tab: () => activeTab, showResults, setCurrent, moveActive, openActive, setVisible };
 }

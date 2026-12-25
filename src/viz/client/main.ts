@@ -148,6 +148,7 @@ function start(): void {
       brokenOnly,
     });
     graph.setFilter(visible, visible ? searchMatches : null);
+    sidebar.setVisible(visible);
     updateStats();
   }
 
