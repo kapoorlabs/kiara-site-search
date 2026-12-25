@@ -34,6 +34,10 @@ export interface VizNode {
   readonly base?: string;
   /** True when the file contains Mermaid diagrams (rendered in the viewer). */
   readonly diagrams?: boolean;
+  /** Relative links (as written) to .md/.html files that are not in the corpus. */
+  readonly broken?: readonly string[];
+  /** Last change, `YYYY-MM-DD` (git commit date, else file time), when known. */
+  readonly updated?: string;
 }
 
 export interface VizEdge {
@@ -67,6 +71,8 @@ export interface VizOptions {
   readonly loadImage?: (path: string, src: string) => string | undefined;
   /** Embed a full-text search index (default true; false = title search only). */
   readonly search?: boolean;
+  /** Last-change date (`YYYY-MM-DD`) for a corpus-relative path, if known. */
+  readonly modified?: (path: string) => string | undefined;
 }
 
 export interface VizPageOptions {
@@ -377,6 +383,28 @@ function fallbackTitle(path: string): string {
   return file.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
 }
 
+const DOC_TARGET = /\.(md|markdown|mdx|html?)$/i;
+
+/**
+ * The href, when it is a relative link to a doc file that stays inside the
+ * corpus root. Site-absolute (`/x/`), external, anchor-only and asset links
+ * are never reported: they may be valid outside this folder.
+ */
+function brokenCandidate(href: string, path: string): string | null {
+  const raw = href.trim();
+  if (!raw || raw.startsWith("#") || raw.startsWith("/") || /^[a-z][a-z0-9+.-]*:/i.test(raw)) return null;
+  let target = raw.split("#")[0].split("?")[0];
+  try {
+    target = decodeURIComponent(target);
+  } catch {
+    // keep as written
+  }
+  if (!DOC_TARGET.test(target)) return null;
+  const joined = posix.normalize(posix.join(posix.dirname(path), target));
+  if (joined.startsWith("..")) return null;
+  return raw;
+}
+
 /**
  * Tag resolvable in-corpus links with `data-kiara-path` so the viewer opens
  * them in the overlay, and collect each link's visible text for edge labels.
@@ -386,13 +414,18 @@ function annotateLinks(
   path: string,
   corpusFiles: ReadonlySet<string>,
   labels: Map<string, Set<string>>,
+  broken: Set<string>,
 ): string {
   return html.replace(ANCHOR_TAG, (whole, attrs: string, inner: string) => {
     const match = attrs.match(HREF_ATTR);
     const href = match?.[1] ?? match?.[2] ?? match?.[3];
     if (!href) return whole;
     const resolved = resolveLink(decodeEntities(href), path, corpusFiles);
-    if (!resolved) return whole;
+    if (!resolved) {
+      const missing = brokenCandidate(decodeEntities(href), path);
+      if (missing) broken.add(missing);
+      return whole;
+    }
     const text = edgeLabelFor(stripTags(inner));
     if (text) {
       const set = labels.get(resolved.path) ?? new Set<string>();
@@ -406,6 +439,7 @@ function annotateLinks(
 
 /** Build the node/edge data the viewer renders. */
 export function buildVizData(documents: readonly IndexDocument[], options: VizOptions = {}): VizData {
+  const updatedOf = (path: string): string | undefined => options.modified?.(path);
   const corpusFiles = new Set(documents.map((document) => document.path));
   const graph = buildGraph(documents, { graphDepth: "section" });
   const pathOf = new Map<string, string>();
@@ -428,8 +462,9 @@ export function buildVizData(documents: readonly IndexDocument[], options: VizOp
         set.add(label);
         labels.set(resolved.path, set);
       }
+      const broken = new Set<string>();
       const html = inlineImages(
-        addHeadingIds(annotateLinks(rendered.html, document.path, corpusFiles, labels)),
+        addHeadingIds(annotateLinks(rendered.html, document.path, corpusFiles, labels, broken)),
         document.path,
         options.loadImage,
       );
@@ -443,6 +478,8 @@ export function buildVizData(documents: readonly IndexDocument[], options: VizOp
         html,
         ...(options.assetBase ? { base: options.assetBase(document.path) } : {}),
         ...(MERMAID_CLASS.test(html) ? { diagrams: true } : {}),
+        ...(broken.size > 0 ? { broken: [...broken].sort() } : {}),
+        ...(updatedOf(document.path) ? { updated: updatedOf(document.path) } : {}),
       };
     });
 

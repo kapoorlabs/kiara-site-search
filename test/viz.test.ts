@@ -236,3 +236,33 @@ describe("search graph filter", () => {
     expect([...withNeighbours(model, many)].sort()).toEqual([...many].sort());
   });
 });
+
+describe("filter data", () => {
+  const docs = [
+    {
+      path: "guide/a.md",
+      content: [
+        "# A",
+        "[ok](b.md) [gone](missing.md) [gone again](./sub/nope.html#x) [site](/docs/elsewhere/)",
+        "[web](https://example.com/x.md) [up](../../outside.md) [pic](img.png) [here](#top)",
+      ].join("\n"),
+    },
+    { path: "guide/b.md", content: "# B\n[a](a.md)" },
+  ];
+
+  it("lists only relative doc links that point at missing files", () => {
+    const data = buildVizData(docs, { search: false });
+    const a = data.nodes.find((n) => n.id === "guide/a.md")!;
+    expect(a.broken).toEqual(["./sub/nope.html#x", "missing.md"]);
+    expect(data.nodes.find((n) => n.id === "guide/b.md")!.broken).toBeUndefined();
+  });
+
+  it("stores the last-changed date from the modified option", () => {
+    const data = buildVizData(docs, {
+      search: false,
+      modified: (path) => (path === "guide/a.md" ? "2026-12-01" : undefined),
+    });
+    expect(data.nodes.find((n) => n.id === "guide/a.md")!.updated).toBe("2026-12-01");
+    expect(data.nodes.find((n) => n.id === "guide/b.md")!.updated).toBeUndefined();
+  });
+});

@@ -8,6 +8,10 @@ export interface ClientNode {
   readonly html: string;
   readonly base?: string;
   readonly diagrams?: boolean;
+  /** Relative links (as written) to .md/.html files that are not in the corpus. */
+  readonly broken?: readonly string[];
+  /** Last change, `YYYY-MM-DD` (git commit date, else file time), when known. */
+  readonly updated?: string;
 }
 
 export interface ClientEdge {

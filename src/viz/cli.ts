@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { loadKnowledgeSource } from "../okf/source.js";
 import { buildVizData, fileImageLoader, renderVizPage } from "./render.js";
@@ -68,6 +69,39 @@ function assetBaseFor(outFile: string, root: string): (path: string) => string {
   };
 }
 
+/** Last-change date per corpus path: one `git log` for the whole tree, else file mtime. */
+function fileDates(root: string): (path: string) => string | undefined {
+  const dates = new Map<string, string>();
+  try {
+    const quiet = { encoding: "utf8" as const, stdio: ["ignore", "pipe", "ignore"] as ["ignore", "pipe", "ignore"] };
+    const top = execFileSync("git", ["-C", root, "rev-parse", "--show-toplevel"], quiet).trim();
+    const log = execFileSync("git", ["-C", root, "log", "--format=%x00%cs", "--name-only", "--", "."], {
+      ...quiet,
+      maxBuffer: 512 * 1024 * 1024,
+    });
+    let date = "";
+    for (const line of log.split("\n")) {
+      if (line.startsWith("\u0000")) {
+        date = line.slice(1).trim();
+      } else if (line && date) {
+        const rel = relative(root, join(top, line)).split(sep).join("/");
+        if (!rel.startsWith("..") && !dates.has(rel)) dates.set(rel, date);
+      }
+    }
+  } catch {
+    // not a git checkout: fall back to file times
+  }
+  return (path) => {
+    const known = dates.get(path);
+    if (known) return known;
+    try {
+      return statSync(join(root, path)).mtime.toISOString().slice(0, 10);
+    } catch {
+      return undefined;
+    }
+  };
+}
+
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   const out = resolve(options.out);
@@ -83,6 +117,7 @@ async function main(): Promise<void> {
     title: options.title ?? source.label,
     assetBase: assetBaseFor(out, source.root),
     loadImage: fileImageLoader(source.root),
+    modified: fileDates(source.root),
   });
   const html = renderVizPage(data);
   mkdirSync(dirname(out), { recursive: true });
