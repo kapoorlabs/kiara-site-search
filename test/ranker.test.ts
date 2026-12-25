@@ -39,6 +39,16 @@ describe("createFileRanker", () => {
     const r = ranker().rank("how do I make sure I use a volume");
     expect(r.files[0].path).toBe("storage.md");
   });
+  it("blends an exact-surface channel so unfolded stems still rank the matching file", () => {
+    const docs = [
+      { path: "finalizers.md", content: "# Finalizers\nFinalizers keep an object Terminating and block deletion until cleanup finishes.\n" },
+      { path: "final-stage.md", content: "# Final stage\nThe final stage will end. Final steps end and finish; the end is final.\n" },
+    ];
+    const graph = buildGraph(docs, { baseUrl: "/docs/" });
+    const bundle = bundleFromGraph(graph, { meta: META }) as SiteSearchBundleV2;
+    const r = createFileRanker(bundle, { documents: docs }).rank("finalizers terminating");
+    expect(r.files[0].path).toBe("finalizers.md");
+  });
 });
 
 describe("rankWith", () => {

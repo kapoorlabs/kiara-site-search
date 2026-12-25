@@ -142,16 +142,29 @@ function fail(message: string): never {
 
 const options = parseArgs(process.argv.slice(2));
 
+let server: Awaited<ReturnType<typeof startMcpServer>> | undefined;
+let shuttingDown = false;
+function shutdown(): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  process.exitCode = 0;
+  void Promise.resolve(server?.close())
+    .catch(() => {})
+    .finally(() => {
+      process.stdin.destroy();
+      // Let the event loop drain: process.exit() aborts inside onnxruntime's native destructors.
+      setTimeout(() => process.exit(0), 3000).unref();
+    });
+}
 // Clean shutdown on signals; stdin end means the client disconnected.
-process.on("SIGINT", () => process.exit(0));
-process.on("SIGTERM", () => process.exit(0));
-process.stdin.on("end", () => process.exit(0));
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
+process.stdin.on("end", shutdown);
 
 try {
-  await startMcpServer(options);
+  server = await startMcpServer(options);
+  if (shuttingDown) await server.close();
 } catch (error) {
-  process.stderr.write(
-    `kiara-mcp: ${error instanceof Error ? error.message : String(error)}\n`,
-  );
+  process.stderr.write(`kiara-mcp: ${error instanceof Error ? error.message : String(error)}\n`);
   process.exit(1);
 }

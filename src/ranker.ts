@@ -67,6 +67,9 @@ const WEIGHT: Record<Field, number> = { T: 3, H: 2, B: 1 };
 /** Per-field length normalization (BM25F b). */
 const LENGTH_NORM: Record<Field, number> = { T: 0.3, H: 0.5, B: 0.5 };
 const K1 = 1.2;
+/** Blend weight of the exact-surface channel (stems, no synonym folding) over the top lexical pool. */
+const EXACT_WEIGHT = 0.3;
+const EXACT_POOL = 100;
 /** Question filler words that carry no topical signal in natural-language queries. */
 const QUERY_FILLER = ["make", "sure", "need", "want", "use", "using", "way", "able", "possible", "happen", "happens"];
 const CANDIDATE_LAYERS = ["fileTerms", "headingTerms", "paragraphTerms"] as const;
@@ -82,6 +85,8 @@ interface FileStats {
   readonly headings: Set<string>;
   readonly rows: SearchRowV2[];
 }
+
+interface ExactStats { T: Map<string, number>; H: Map<string, number>; B: Map<string, number>; lenT: number; lenH: number; lenB: number; }
 
 function terms(value: unknown): string[] {
   return typeof value === "string" && value !== "" ? value.split(" ").filter((t) => t !== "") : [];
@@ -184,6 +189,75 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
     const n = df.get(t) ?? 0;
     return n === 0 ? 0 : Math.log(1 + (N - n + 0.5) / (n + 0.5));
   };
+  // Exact-surface channel: stems without synonym folding, blended over the top lexical pool.
+  const noSynonyms = new Map<string, string>();
+  const exactCache = new Map<string, string | null>();
+  const exactToken = (token: string): string | null => {
+    let value = exactCache.get(token);
+    if (value === undefined) {
+      value = normalizeText(token, { stopwords: pipeline.stopwords, synonyms: noSynonyms }).terms[0] ?? null;
+      exactCache.set(token, value);
+    }
+    return value;
+  };
+  const split = (text: string): string[] => text.toLowerCase().split(/[\p{P}\p{S}\s]+/u).filter(Boolean);
+  const exactByPath = new Map<string, ExactStats>();
+  const exactDf = new Map<string, number>();
+  if (options.documents && pipeline.mode === "pipeline") {
+    for (const doc of options.documents) {
+      const f = files.get(doc.path);
+      if (!f) continue;
+      const st: ExactStats = { T: new Map(), H: new Map(), B: new Map(), lenT: 0, lenH: 0, lenB: 0 };
+      for (const token of split(doc.path.replace(/\.[a-z]+$/, "") + " " + (f.rows[0]?.title ?? ""))) {
+        const t = exactToken(token);
+        if (t === null) continue;
+        st.T.set(t, 1);
+        st.lenT++;
+      }
+      for (const line of doc.content.split("\n")) {
+        if (!/^#{1,6}\s/.test(line)) continue;
+        for (const token of split(line)) {
+          const t = exactToken(token);
+          if (t === null) continue;
+          bump(st.H, t);
+          st.lenH++;
+        }
+      }
+      for (const token of split(doc.content)) {
+        const t = exactToken(token);
+        if (t === null) continue;
+        bump(st.B, t);
+        st.lenB++;
+      }
+      exactByPath.set(doc.path, st);
+      for (const t of new Set([...st.T.keys(), ...st.H.keys(), ...st.B.keys()])) bump(exactDf, t);
+    }
+  }
+  const exactAll = [...exactByPath.values()];
+  const exactAvg: Record<Field, number> = {
+    T: exactAll.reduce((a, x) => a + x.lenT, 0) / Math.max(exactAll.length, 1) || 1,
+    H: exactAll.reduce((a, x) => a + x.lenH, 0) / Math.max(exactAll.length, 1) || 1,
+    B: exactAll.reduce((a, x) => a + x.lenB, 0) / Math.max(exactAll.length, 1) || 1,
+  };
+  const exactIdf = (t: string): number => {
+    const n = exactDf.get(t) ?? 0;
+    return n === 0 ? 0 : Math.log(1 + (N - n + 0.5) / (n + 0.5));
+  };
+  const exactFiller = new Set(QUERY_FILLER.map(exactToken).filter((t): t is string => t !== null));
+  const exactLen = (x: ExactStats, k: Field): number => (k === "T" ? x.lenT : k === "H" ? x.lenH : x.lenB);
+  function exactScore(x: ExactStats, qTerms: readonly string[]): number {
+    let s = 0;
+    for (const t of qTerms) {
+      let tf = 0;
+      for (const k of FIELDS) {
+        const c = x[k].get(t);
+        if (c) tf += (WEIGHT[k] * c) / (1 - LENGTH_NORM[k] + (LENGTH_NORM[k] * exactLen(x, k)) / exactAvg[k]);
+      }
+      if (tf > 0) s += (exactIdf(t) * tf) / (K1 + tf);
+    }
+    return s;
+  }
+
   const corrector = createQueryCorrector(new Set(df.keys()), normalize, (t) => df.get(t) ?? 0);
   const filler = new Set(
     QUERY_FILLER.flatMap((w) =>
@@ -289,6 +363,28 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
       .map((f) => ({ f, s: score(f, queryTerms) }))
       .filter((x) => x.s > 0)
       .sort((a, b) => b.s - a.s || (a.f.path < b.f.path ? -1 : 1));
+    if (exactByPath.size > 0 && scored.length > 1) {
+      let qx = [...new Set(split(trimmed).map(exactToken).filter((t): t is string => t !== null))];
+      const topicalX = qx.filter((t) => !exactFiller.has(t));
+      if (topicalX.length > 0) qx = topicalX;
+      qx = qx.filter((t) => exactDf.has(t));
+      if (qx.length > 0) {
+        const pool = scored.slice(0, EXACT_POOL);
+        const maxS = pool[0]!.s;
+        const ex = pool.map((x) => {
+          const st = exactByPath.get(x.f.path);
+          return st ? exactScore(st, qx) : 0;
+        });
+        const maxE = Math.max(...ex);
+        if (maxE > 0 && maxS > 0) {
+          pool.forEach((x, i) => {
+            x.s = maxS * ((1 - EXACT_WEIGHT) * (x.s / maxS) + EXACT_WEIGHT * (ex[i]! / maxE));
+          });
+          pool.sort((a, b) => b.s - a.s || (a.f.path < b.f.path ? -1 : 1));
+          scored.splice(0, pool.length, ...pool);
+        }
+      }
+    }
     return { scored, queryTerms, corrected };
   }
 

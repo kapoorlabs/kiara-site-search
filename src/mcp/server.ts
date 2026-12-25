@@ -252,12 +252,26 @@ async function runSearch(
   return payload;
 }
 
+const documentNodeCache = new WeakMap<KnowledgeGraph, Map<string, KnowledgeGraph["nodes"][number]>>();
+
+function documentNode(graph: KnowledgeGraph, path: string) {
+  let byPath = documentNodeCache.get(graph);
+  if (!byPath) {
+    byPath = new Map();
+    for (const candidate of graph.nodes) {
+      if (isNodeType(candidate, "document") && !byPath.has(candidate.path)) byPath.set(candidate.path, candidate);
+    }
+    documentNodeCache.set(graph, byPath);
+  }
+  return byPath.get(path);
+}
+
 /** Title, OKF `type` and `description` of a document, when known. */
 function documentFacts(
   graph: KnowledgeGraph,
   path: string,
 ): { title?: string; type?: string; description?: string } {
-  const node = graph.nodes.find((candidate) => isNodeType(candidate, "document") && candidate.path === path);
+  const node = documentNode(graph, path);
   if (!node || !isNodeType(node, "document")) return {};
   const attr = (key: string) => {
     const value = node.attrs?.[key];
@@ -503,7 +517,8 @@ export async function createKiaraMcpServer(options: KiaraMcpOptions): Promise<Mc
 }
 
 /** Connect the server to stdio (the MCP protocol channel). */
-export async function startMcpServer(options: KiaraMcpOptions): Promise<void> {
+export async function startMcpServer(options: KiaraMcpOptions): Promise<McpServer> {
   const server = await createKiaraMcpServer(options);
   await server.connect(new StdioServerTransport());
+  return server;
 }
