@@ -8,16 +8,23 @@ import { DEFAULT_STOPWORDS } from "../src/pipeline/stopwords.js";
 import { DEFAULT_SYNONYM_GROUPS } from "../src/pipeline/synonyms.js";
 import { createFileRanker, type FileRanker } from "../src/ranker.js";
 import type { SiteSearchBundleV2 } from "../src/types.js";
+import { buildModel, withNeighbours, type Model } from "../src/viz/client/model.js";
 
 interface Doc { path: string; content: string }
 export interface GrepHit { path: string; lines: number }
 export interface KiaraHit { path: string; title?: string; passages: { text: string; line: number | null }[] }
+/** Kiara's results plus the pages they link to and from, the way kiara-viz maps a search. */
+export interface ResultMap {
+  nodes: { id: string; title: string; group: string }[];
+  edges: { from: string; to: string }[];
+}
 export interface SearchReply {
   type: "result";
   id: number;
   query: string;
   kiara: { hits: KiaraHit[]; ms: number; payloadChars: number; corrected: Record<string, string> };
   grep: { terms: string[]; hits: GrepHit[]; matchedFiles: number; payloadChars: number };
+  map: ResultMap;
 }
 
 const SHOWN = 10;      // files ranked (nDCG@10)
@@ -26,6 +33,7 @@ const PAYLOAD = 5;     // what the agent receives / reads: 5 results, as in the 
 let docs: Doc[] = [];
 let lower: string[][] = [];
 let ranker: FileRanker;
+let links: Model;
 const titles = new Map<string, string>();
 const stop = new Set(DEFAULT_STOPWORDS);
 
@@ -78,6 +86,44 @@ function kiara(query: string): SearchReply["kiara"] {
   return { hits, ms, payloadChars: JSON.stringify(payload, null, 2).length, corrected: { ...outcome.correctedKeywords } };
 }
 
+/** Page-to-page links, built once from the same graph the index uses. */
+function linkModel(graph: ReturnType<typeof buildGraph>): Model {
+  const pathOf = new Map<string, string>();
+  for (const node of graph.nodes) if (node.type === "document") pathOf.set(node.id, node.path);
+  const edges = new Map<string, { from: string; to: string; labels: string[] }>();
+  for (const edge of graph.edges) {
+    if (edge.type !== "links_to") continue;
+    const from = pathOf.get(edge.from), to = pathOf.get(edge.to);
+    if (from && to && from !== to) edges.set(`${from}\u0000${to}`, { from, to, labels: ["links to"] });
+  }
+  return buildModel({
+    title: "",
+    nodes: docs.map((d) => ({
+      id: d.path,
+      title: titles.get(d.path) ?? d.path,
+      group: d.path.includes("/") ? d.path.slice(0, d.path.indexOf("/")) : "",
+      format: "markdown",
+      meta: {},
+      html: "",
+    })),
+    edges: [...edges.values()],
+  });
+}
+
+const MAP_CONTEXT = 10;  // linked pages drawn around the results (the most-linked first)
+
+function resultMap(hits: KiaraHit[]): ResultMap {
+  // withNeighbours yields the results first, then neighbours by how many results they link with.
+  const shown = new Set([...withNeighbours(links, hits.map((h) => h.path))].slice(0, hits.length + MAP_CONTEXT));
+  return {
+    nodes: [...shown].map((id) => {
+      const n = links.byId.get(id)!;
+      return { id, title: n.title, group: n.group };
+    }),
+    edges: links.edges.filter((e) => shown.has(e.from) && shown.has(e.to)).map((e) => ({ from: e.from, to: e.to })),
+  };
+}
+
 self.onmessage = (e: MessageEvent) => {
   const msg = e.data as { type: "load"; docs: Doc[] } | { type: "search"; id: number; query: string };
   if (msg.type === "load") {
@@ -86,6 +132,7 @@ self.onmessage = (e: MessageEvent) => {
     lower = docs.map((d) => d.content.toLowerCase().split("\n"));
     const graph = buildGraph(docs, { graphDepth: "section", rootLabel: "Kubernetes docs" });
     for (const node of graph.nodes) if (node.type === "document" && node.title) titles.set(node.path, node.title);
+    links = linkModel(graph);
     const bundle = bundleFromGraph(graph, { meta: buildPipelineMeta(DEFAULT_STOPWORDS, DEFAULT_SYNONYM_GROUPS) }) as SiteSearchBundleV2;
     const byPath = new Map(docs.map((d) => [d.path, d]));
     ranker = createFileRanker(bundle, {
@@ -99,7 +146,8 @@ self.onmessage = (e: MessageEvent) => {
     return;
   }
   if (msg.type === "search") {
-    const reply: SearchReply = { type: "result", id: msg.id, query: msg.query, kiara: kiara(msg.query), grep: grep(msg.query) };
+    const k = kiara(msg.query);
+    const reply: SearchReply = { type: "result", id: msg.id, query: msg.query, kiara: k, grep: grep(msg.query), map: resultMap(k.hits) };
     self.postMessage(reply);
   }
 };

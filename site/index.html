@@ -90,18 +90,18 @@
     </section>
 
     <section id="map" class="map wrap" aria-labelledby="map-title">
-      <h2 id="map-title">And read them as a map</h2>
+      <h2 id="map-title">See the answer as a map</h2>
       <p class="sub">
-        <code>kiara-viz ./docs</code> turns a docs folder into one offline page. Here: the 193 pages of the
-        Kubernetes <em>concepts</em> docs and the links between them. Search, hide folders, drag a page, click to read.
+        Kiara’s results for your question, numbered by rank, plus the pages most linked with them. Drag a page to make
+        room, hover to trace its links, click to open it on kubernetes.io. Drawn by <code>kiara-viz</code>, which turns
+        any docs folder into one offline map.
       </p>
       <div class="map-frame" id="map-frame">
-        <button type="button" class="map-load" id="map-load">
-          <span class="map-load-title">Open the map</span>
-          <span class="map-load-note">Loads about 6&nbsp;MB</span>
-        </button>
+        <p class="map-empty" id="map-empty">The map appears with your first search.</p>
+        <p class="map-key" id="map-key" hidden></p>
       </div>
-      <p class="fine"><a href="viz/k8s-concepts.html?theme=light" target="_blank" rel="noopener">Open it full screen</a></p>
+      <p class="fine" id="map-caption" aria-live="polite"></p>
+      <p class="fine">Want the whole picture? <a href="viz/k8s-concepts.html?theme=light" target="_blank" rel="noopener">Open the full map of the concepts docs</a> (193 pages, about 6&nbsp;MB).</p>
     </section>
 
     <section id="start" class="start wrap" aria-labelledby="start-title">

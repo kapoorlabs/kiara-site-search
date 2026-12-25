@@ -1,4 +1,6 @@
-import type { SearchReply, GrepHit, KiaraHit } from "./worker.ts";
+import type { SearchReply, GrepHit, KiaraHit, ResultMap } from "./worker.ts";
+import { createGraph, type GraphView } from "../src/viz/client/graph.js";
+import { buildModel } from "../src/viz/client/model.js";
 
 interface Query { id: string; question: string; keywords: string; relevant: Record<string, number> }
 interface Corpus { commit: string; files: number; bytes: number; docs: { path: string; content: string }[]; queries: Query[] }
@@ -220,6 +222,7 @@ function render(r: SearchReply) {
   const rel = labelsFor(r.query);
   const terms = r.grep.terms;
   $("#stage").hidden = false;
+  renderMap(r);
 
   $("#grep-cmd").textContent = terms.length ? `$ rg -i -c ${terms.map((t) => `-e ${t}`).join(" ")} docs/` : "$ rg (no searchable words)";
   $("#grep-hits").innerHTML = r.grep.hits.length
@@ -290,13 +293,69 @@ $("#kiara-hits").addEventListener("click", (e) => {
   btn.textContent = rest.hidden ? btn.textContent!.replace("−", "+") : btn.textContent!.replace("+", "−");
 });
 
-$("#map-load").addEventListener("click", () => {
-  const frame = document.createElement("iframe");
-  frame.src = "viz/k8s-concepts.html?theme=light";
-  frame.title = "Map of the Kubernetes concepts docs";
-  $("#map-frame").replaceChildren(frame);
-  frame.focus();
-});
+/* ---------- results map ---------- */
+const SVG_MAP = `<svg class="rmap" role="group" aria-label="Kiara's results and the pages they link to">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1.5 9 5 0 8.5z"/></marker>
+    <marker id="arrow-hi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1.5 9 5 0 8.5z"/></marker>
+  </defs>
+  <g id="viewport"><g id="edges"></g><g id="edge-labels"></g><g id="nodes"></g></g>
+</svg>`;
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const groupColour = new Map<string, number>();
+let mapView: GraphView | null = null;
+
+const k8sUrl = (path: string) =>
+  `https://kubernetes.io/docs/${path.replace(/\.md$/, "").replace(/(^|\/)_index$/, "")}/`.replace(/\/+$/, "/");
+
+function renderMap(r: SearchReply) {
+  mapView?.pause();
+  const frame = $("#map-frame");
+  frame.querySelector("svg")?.remove();
+  const ranked = new Map(r.kiara.hits.map((h, i) => [h.path, i + 1]));
+  $("#map-empty").hidden = ranked.size > 0;
+  $("#map-key").hidden = ranked.size === 0;
+  if (!ranked.size) {
+    mapView = null;
+    $("#map-empty").textContent = "No results to map.";
+    $("#map-caption").textContent = "";
+    return;
+  }
+  const map: ResultMap = r.map;
+  const model = buildModel({
+    title: "",
+    nodes: map.nodes.map((n) => ({
+      ...n,
+      title: ranked.has(n.id) ? `${ranked.get(n.id)}. ${n.title}` : n.title,
+      format: "markdown" as const,
+      meta: {},
+      html: "",
+    })),
+    edges: map.edges.map((e) => ({ ...e, labels: ["links to"] })),
+  });
+  frame.insertAdjacentHTML("afterbegin", SVG_MAP);
+  const svg = frame.querySelector<SVGSVGElement>("svg")!;
+  mapView = createGraph(svg, model, {
+    reduceMotion,
+    onOpen: (id) => window.open(k8sUrl(id), "_blank", "noopener"),
+  });
+  mapView.setFilter(null, new Set(ranked.keys()));
+  // Stable folder colours across searches.
+  const first = r.kiara.hits[0]!.path;
+  for (const g of svg.querySelectorAll<SVGGElement>("g.node")) {
+    g.classList.toggle("top", g.dataset.id === first);
+    const group = model.byId.get(g.dataset.id!)!.group;
+    if (!groupColour.has(group)) groupColour.set(group, groupColour.size % 8);
+    g.style.setProperty("--node", `var(--g${groupColour.get(group)})`);
+  }
+  const groups = [...new Set(map.nodes.map((n) => n.group))];
+  $("#map-key").innerHTML = groups
+    .map((g) => `<span><i style="background:var(--g${groupColour.get(g)})"></i>${esc(g || "top level")}</span>`)
+    .join("");
+  const linked = map.nodes.length - ranked.size;
+  $("#map-caption").textContent =
+    `“${r.query}”: ${ranked.size} result${ranked.size === 1 ? "" : "s"}, ${linked} linked page${linked === 1 ? "" : "s"}, ${map.edges.length} link${map.edges.length === 1 ? "" : "s"}.`;
+}
 
 // Start right away: the corpus is ~3 MB compressed and indexing takes a moment.
 void loadCorpus();
