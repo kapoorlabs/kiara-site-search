@@ -77,9 +77,10 @@ body {
   overflow-wrap: break-word;
 }
 .kiara-doc {
-  max-width: 44rem;
-  margin: 0 auto;
-  padding: 44px 32px 120px;
+  /* fill the reader pane; padding grows with the window so text never hugs the edges */
+  max-width: none;
+  margin: 0;
+  padding: 44px clamp(24px, 4vw, 72px) 120px;
 }
 ::selection {
   background: color-mix(in srgb, var(--link) 26%, transparent);

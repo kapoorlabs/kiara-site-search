@@ -1,5 +1,5 @@
 import { createGraph } from "./graph.js";
-import { buildModel, visibleIds } from "./model.js";
+import { buildModel, daysBefore, filterFacets, visibleIds } from "./model.js";
 import { createReader } from "./reader.js";
 import { createSearch, type SearchOutcome } from "./search.js";
 import { createSidebar } from "./sidebar.js";
@@ -132,8 +132,21 @@ function start(): void {
   let linkedOnly = false;
   let searchMatches: Set<string> | null = null;
   let focus: { id: string; hops: number } | null = null;
+  let minLinks = 0;
+  let field: { name: string; values: Set<string> } | null = null;
+  let changedSince: string | null = null;
+  let brokenOnly = false;
   function applyFilters(): void {
-    const visible = visibleIds(model, { search: searchMatches, hiddenGroups, linkedOnly, focus });
+    const visible = visibleIds(model, {
+      search: searchMatches,
+      hiddenGroups,
+      linkedOnly,
+      focus,
+      minLinks,
+      field,
+      changedSince,
+      brokenOnly,
+    });
     graph.setFilter(visible, visible ? searchMatches : null);
     updateStats();
   }
@@ -380,6 +393,133 @@ function start(): void {
     });
     label.append(box, `Linked only (hide ${unlinked} unlinked)`);
     item.append(label);
+    legend.append(item);
+  }
+  // ---- more filters (only what the data supports) ---------------------------
+  const facets = filterFacets(model);
+  const more = document.createElement("details");
+  more.className = "more-filters";
+  const moreSummary = document.createElement("summary");
+  const moreBody = document.createElement("div");
+  moreBody.className = "more-body";
+  more.append(moreSummary, moreBody);
+  const resets: (() => void)[] = [];
+  const activeCount = () =>
+    Number(minLinks > 0) + Number(field !== null) + Number(changedSince !== null) + Number(brokenOnly);
+  const syncMore = () => {
+    const n = activeCount();
+    moreSummary.textContent = n > 0 ? `More filters · ${n}` : "More filters";
+    clearMore.hidden = n === 0;
+  };
+  const row = (labelText: string, control: HTMLElement, extra?: HTMLElement): void => {
+    const label = document.createElement("label");
+    label.className = "more-row";
+    const span = document.createElement("span");
+    span.textContent = labelText;
+    label.append(span, control);
+    if (extra) label.append(extra);
+    moreBody.append(label);
+  };
+
+  if (facets.maxLinks >= 2) {
+    const range = document.createElement("input");
+    range.type = "range";
+    range.id = "min-links";
+    range.min = "0";
+    range.max = String(Math.min(facets.maxLinks, 20));
+    range.step = "1";
+    range.value = "0";
+    const out = document.createElement("output");
+    out.htmlFor.add("min-links");
+    out.textContent = "any";
+    range.addEventListener("input", () => {
+      minLinks = Number(range.value);
+      out.textContent = minLinks === 0 ? "any" : `${minLinks}+`;
+      syncMore();
+      applyFilters();
+    });
+    resets.push(() => {
+      range.value = "0";
+      out.textContent = "any";
+      minLinks = 0;
+    });
+    row("Links", range, out);
+  }
+
+  if (facets.fields.length > 0) {
+    const select = document.createElement("select");
+    select.id = "field-filter";
+    select.append(new Option("Any", ""));
+    for (const facet of facets.fields.slice(0, 4)) {
+      const group = document.createElement("optgroup");
+      group.label = facet.name.replace(/_/g, " ");
+      for (const [value, count] of facet.values) {
+        group.append(new Option(`${value} (${count})`, `${facet.name}\u0000${value}`));
+      }
+      select.append(group);
+    }
+    select.addEventListener("change", () => {
+      const [name, value] = select.value.split("\u0000");
+      field = select.value ? { name, values: new Set([value]) } : null;
+      syncMore();
+      applyFilters();
+    });
+    resets.push(() => {
+      select.value = "";
+      field = null;
+    });
+    row("Front matter", select);
+  }
+
+  if (facets.newest) {
+    const select = document.createElement("select");
+    select.id = "changed-within";
+    select.append(new Option("Any time", ""));
+    for (const days of [7, 30, 90, 365]) select.append(new Option(days === 365 ? "Last year" : `Last ${days} days`, String(days)));
+    const today = new Date().toISOString().slice(0, 10);
+    select.addEventListener("change", () => {
+      changedSince = select.value ? daysBefore(today, Number(select.value)) : null;
+      syncMore();
+      applyFilters();
+    });
+    resets.push(() => {
+      select.value = "";
+      changedSince = null;
+    });
+    row("Changed", select);
+  }
+
+  if (facets.brokenFiles > 0) {
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.id = "broken-only";
+    box.addEventListener("change", () => {
+      brokenOnly = box.checked;
+      syncMore();
+      applyFilters();
+    });
+    resets.push(() => {
+      box.checked = false;
+      brokenOnly = false;
+    });
+    row(`Broken links (${facets.brokenFiles} files)`, box);
+  }
+
+  const clearMore = document.createElement("button");
+  clearMore.type = "button";
+  clearMore.className = "legend-reset";
+  clearMore.textContent = "Clear filters";
+  clearMore.addEventListener("click", () => {
+    resets.forEach((reset) => reset());
+    syncMore();
+    applyFilters();
+  });
+  moreBody.append(clearMore);
+  syncMore();
+  if (resets.length > 0) {
+    const item = document.createElement("li");
+    item.className = "legend-more";
+    item.append(more);
     legend.append(item);
   }
   legend.hidden = legend.children.length === 0;
