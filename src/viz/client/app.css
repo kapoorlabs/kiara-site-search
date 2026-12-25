@@ -848,3 +848,47 @@ main {
     animation: none !important;
   }
 }
+
+/* ---- focus chip ---- */
+.focus-chip {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 120px);
+  padding: 6px 6px 6px 14px;
+  font-size: 13px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.08);
+  backdrop-filter: blur(6px);
+  z-index: 3;
+}
+.focus-chip[hidden] { display: none; }
+.focus-chip > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.focus-chip .hops { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; flex: none; }
+.focus-chip .hops button,
+.focus-exit {
+  font: inherit;
+  font-size: 12px;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+.focus-chip .hops button[aria-pressed="true"] { color: var(--panel); background: var(--accent); }
+.focus-exit { display: inline-flex; padding: 4px; border-radius: 999px; flex: none; }
+.focus-exit svg { width: 16px; height: 16px; }
+.focus-exit:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.focus-chip button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#focus-here { margin-left: auto; margin-right: 8px; white-space: nowrap; }
+@media (max-width: 760px) {
+  .focus-chip { top: 10px; max-width: calc(100% - 24px); font-size: 12px; }
+  #focus-here { font-size: 12px; }
+}

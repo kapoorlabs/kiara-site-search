@@ -61,6 +61,16 @@ export const VIEWER_TEMPLATE = `<!doctype html>
         <g id="viewport"><g id="edges"></g><g id="edge-labels"></g><g id="nodes"></g></g>
       </svg>
       <div id="graph-empty" hidden><div><strong>No matching files</strong>Try fewer or different words.</div></div>
+      <div class="focus-chip" id="focus-chip" role="status" hidden>
+        <span>Around <strong id="focus-title"></strong></span>
+        <span class="hops" role="group" aria-label="How far to look">
+          <button type="button" data-hops="1" aria-pressed="true">1 link</button>
+          <button type="button" data-hops="2" aria-pressed="false">2 links</button>
+        </span>
+        <button type="button" class="focus-exit" id="focus-exit" aria-label="Show the whole map" title="Show the whole map">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
       <button type="button" class="legend-toggle" id="legend-toggle" aria-expanded="false" aria-controls="legend" hidden>Filters</button>
       <ul class="legend" id="legend" aria-label="Folders"></ul>
       <div class="spacing" id="spacing-control">
@@ -68,11 +78,12 @@ export const VIEWER_TEMPLATE = `<!doctype html>
         <input id="spacing" type="range" min="0.5" max="3" step="0.1" value="1" aria-label="Space between files" aria-orientation="vertical" title="Space between files">
         <span class="spacing-end" aria-hidden="true">Dense</span>
       </div>
-      <p class="hint">Scroll to zoom · drag a file to move it · click to read</p>
+      <p class="hint">Scroll to zoom · drag a file to move it · click to read · shift-click to focus</p>
     </section>
     <section id="reader" aria-label="Reader" hidden>
       <div class="reader-bar">
         <nav id="reader-path" aria-label="File path"></nav>
+        <button class="text-btn" id="focus-here" type="button" title="Show this file and its links on the map">Map around this file</button>
         <button class="icon-btn" id="close" type="button" aria-label="Close and return to the graph (Esc)" title="Back to graph (Esc)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
         </button>

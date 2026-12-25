@@ -88,6 +88,7 @@ function start(): void {
     reduceMotion,
     spacing: Number(spacingInput.value),
     onOpen: (id, from) => openDoc(id, undefined, from),
+    onFocus: (id) => setFocus(id),
   });
 
   let spacingTimer = 0;
@@ -130,8 +131,9 @@ function start(): void {
   const hiddenGroups = new Set<string>();
   let linkedOnly = false;
   let searchMatches: Set<string> | null = null;
+  let focus: { id: string; hops: number } | null = null;
   function applyFilters(): void {
-    const visible = visibleIds(model, { search: searchMatches, hiddenGroups, linkedOnly });
+    const visible = visibleIds(model, { search: searchMatches, hiddenGroups, linkedOnly, focus });
     graph.setFilter(visible, visible ? searchMatches : null);
     updateStats();
   }
@@ -192,6 +194,7 @@ function start(): void {
   });
 
   // ---- reader routing (deep links + back button) ----------------------------
+  let currentId: string | null = null;
   function show(id: string, anchor?: string): void {
     if (!model.byId.has(id)) return;
     const wasHidden = readerView.hidden;
@@ -200,6 +203,7 @@ function start(): void {
     app.classList.add("reading");
     graph.pause();
     graph.setCurrent(id);
+    currentId = id;
     reader.show(id, anchor, outcome?.terms ?? []);
     if (wasHidden) reader.focus();
   }
@@ -279,6 +283,9 @@ function start(): void {
       event.preventDefault();
       input.focus();
       input.select();
+    } else if (event.key === "Escape" && !typing && readerView.hidden && focus) {
+      event.preventDefault();
+      setFocus(null);
     } else if (event.key === "Escape" && !typing && !readerView.hidden) {
       event.preventDefault();
       closeReader();
@@ -286,6 +293,35 @@ function start(): void {
       event.preventDefault();
       setSidebar(app.classList.contains("sidebar-closed"));
     }
+  });
+
+  // ---- focus (a file and its neighbourhood) ---------------------------------
+  const focusChip = document.getElementById("focus-chip")!;
+  const focusTitle = document.getElementById("focus-title")!;
+  const hopButtons = [...focusChip.querySelectorAll<HTMLButtonElement>("[data-hops]")];
+  function syncFocus(): void {
+    focusChip.hidden = focus === null;
+    app.classList.toggle("focused", focus !== null);
+    if (!focus) return;
+    focusTitle.textContent = model.byId.get(focus.id)?.title ?? focus.id;
+    for (const button of hopButtons) button.setAttribute("aria-pressed", String(Number(button.dataset.hops) === focus.hops));
+  }
+  function setFocus(id: string | null, hops = focus?.hops ?? 1): void {
+    focus = id && model.byId.has(id) ? { id, hops } : null;
+    syncFocus();
+    applyFilters();
+  }
+  for (const button of hopButtons) {
+    button.addEventListener("click", () => {
+      if (focus) setFocus(focus.id, Number(button.dataset.hops));
+    });
+  }
+  document.getElementById("focus-exit")!.addEventListener("click", () => setFocus(null));
+  document.getElementById("focus-here")!.addEventListener("click", () => {
+    const id = currentId;
+    if (!id) return;
+    closeReader();
+    setFocus(id);
   });
 
   // ---- legend ---------------------------------------------------------------

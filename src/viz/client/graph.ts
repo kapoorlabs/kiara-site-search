@@ -39,6 +39,8 @@ export interface GraphOptions {
   /** Layout spread: 1 = default, larger = more space between files. */
   readonly spacing?: number;
   readonly onOpen: (id: string, from: Element) => void;
+  /** Shift-click (or Shift+Enter) on a file: map only it and its neighbours. */
+  readonly onFocus?: (id: string) => void;
 }
 
 export interface GraphView {
@@ -311,11 +313,15 @@ export function createGraph(svg: SVGSVGElement, model: Model, options: GraphOpti
 
   for (const node of simNodes) {
     const g = node.el;
-    g.addEventListener("click", () => options.onOpen(node.doc.id, g));
+    g.addEventListener("click", (event) => {
+      if (event.shiftKey && options.onFocus) options.onFocus(node.doc.id);
+      else options.onOpen(node.doc.id, g);
+    });
     g.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        options.onOpen(node.doc.id, g);
+        if (event.shiftKey && options.onFocus) options.onFocus(node.doc.id);
+        else options.onOpen(node.doc.id, g);
       }
     });
     g.addEventListener("pointerenter", () => {
