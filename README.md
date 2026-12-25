@@ -1,48 +1,184 @@
 <div align="center">
 
-# 🧭 kiara-site-search
+# Kiara
 
-**Search that understands your docs — on your website, in your AI agent, as a
-map you can explore, and in an open format you own.**
+### Your AI agent greps your docs. Kiara hands it the answer.
 
-Typos forgiven · synonyms understood · no server · no API keys · no tracking
+A local MCP search server for your Markdown and HTML docs. Claude, Copilot, Cursor and any MCP agent
+ask a question and get back **the few paragraphs that answer it, with line numbers**, instead of
+grepping and reading whole files.
+
+**[▶ Try the live demo](https://kapoorlabs.github.io/kiara-site-search/)**: grep vs Kiara on the full Kubernetes docs, running in your browser.
 
 [![npm version](https://img.shields.io/npm/v/@kapoorlabs/kiara-site-search.svg)](https://www.npmjs.com/package/@kapoorlabs/kiara-site-search)
 [![CI](https://github.com/kapoorlabs/kiara-site-search/actions/workflows/ci.yml/badge.svg)](https://github.com/kapoorlabs/kiara-site-search/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
+[Live demo](https://kapoorlabs.github.io/kiara-site-search/) · [Get started](#get-started) · [Proof](#proof) · [Search box for your site](#site-search) · [Docs visualizer](#visualize) · [FAQ](#faq)
+
+<a href="https://kapoorlabs.github.io/kiara-site-search/"><img src="https://raw.githubusercontent.com/kapoorlabs/kiara-site-search/main/docs/images/demo-duel.gif" alt="The live demo: the question “How do I record who did what against the API server?” asked of grep and of Kiara over the Kubernetes docs: grep's top files never include the answer, and the agent would read 121 times more text; Kiara puts the auditing page first, with the matching paragraphs." width="860"></a>
+
 </div>
 
+## Why
+
+When you ask a coding agent about your docs, it runs `grep`, gets hundreds of files back, and reads
+them whole. That's slow, expensive, and the right page is often buried. On the Kubernetes docs
+(1,792 files, 50 real questions):
+
+| | `grep` / `rg` | **Kiara** |
+| --- | --- | --- |
+| Text the agent has to read per question | ~165,000 tokens | **~1,500 tokens** (about 100× less) |
+| The page that answers it is in what the agent reads | 28% of the time | **90%** of the time |
+| Typos (`netwrok polcy`) | miss | **fixed automatically** |
+| Time per search | 50 ms (rg) to 1.2 s (grep) | **about 5 ms** |
+
+It runs on your machine: no API keys, no account, and your docs never leave your computer.
+
+## Get started
+
+You need Node 20 or later and a folder of `.md`, `.mdx` or `.html` files.
+
+**1. Add Kiara to your agent.** Replace `/path/to/docs` with your docs folder.
+
+<details open>
+<summary><b>Claude Code</b></summary>
+
+```bash
+claude mcp add my-docs -- npx -y -p @kapoorlabs/kiara-site-search kiara-mcp /path/to/docs
+```
+</details>
+
+<details>
+<summary><b>GitHub Copilot CLI</b>: <code>~/.copilot/mcp-config.json</code></summary>
+
+```json
+{
+  "mcpServers": {
+    "my-docs": {
+      "type": "local",
+      "command": "npx",
+      "args": ["-y", "-p", "@kapoorlabs/kiara-site-search", "kiara-mcp", "/path/to/docs"],
+      "tools": ["*"]
+    }
+  }
+}
+```
+</details>
+
+<details>
+<summary><b>VS Code (Copilot Chat)</b>: <code>.vscode/mcp.json</code></summary>
+
+```json
+{
+  "servers": {
+    "my-docs": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "-p", "@kapoorlabs/kiara-site-search", "kiara-mcp", "${workspaceFolder}/docs"]
+    }
+  }
+}
+```
+</details>
+
+<details>
+<summary><b>Cursor</b>: <code>.cursor/mcp.json</code> · <b>Claude Desktop</b>: <code>claude_desktop_config.json</code> · any other MCP client</summary>
+
+```json
+{
+  "mcpServers": {
+    "my-docs": {
+      "command": "npx",
+      "args": ["-y", "-p", "@kapoorlabs/kiara-site-search", "kiara-mcp", "/path/to/docs"]
+    }
+  }
+}
+```
+</details>
+
+**2. Tell the agent to search first.** Agents reach for grep out of habit. Add this to `AGENTS.md`,
+`CLAUDE.md` or `.github/copilot-instructions.md`:
+
+```markdown
+## Searching the docs
+Use the `search` tool from the `my-docs` MCP server for any question about the docs.
+Do not grep or read files blindly: search first, then open only the files it returns.
+```
+
+**3. Ask a question.** For example, *"How do I make Kubernetes restart my container when it stops
+responding?"* The agent calls `search` and gets the top 5 files, each with the paragraphs that matched:
+
+```json
+{
+  "filename": "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+  "title": "Configure Liveness, Readiness and Startup Probes",
+  "paragraphMatch": ["Many applications running for long periods of time eventually transition to broken states, and cannot recover except by being restarted. Kubernetes provides liveness probes to detect and remedy such situations."],
+  "matchLines": [22]
+}
+```
+
+That's all. Kiara indexes the folder when the agent starts it (about a second for 1,800 files), so
+there's no build step and nothing to keep in sync.
+
+| Tool | What the agent uses it for |
+| --- | --- |
+| `search` | The top 5 files for a question or keywords, with matching paragraphs and line numbers. Typos and synonyms are handled. |
+| `get_document` | Read one file in full, when the paragraphs aren't enough |
+| `list_documents` | See what's indexed |
+
+## Proof
+
+Everything below is reproducible with `npm run bench`; the questions, relevance labels and scripts are
+in [`bench/`](./bench). Each of the 50 Kubernetes questions is asked three ways, and the public
+[SciFact](https://github.com/beir-cellar/beir) set checks that the results hold beyond one corpus.
+
+**Does the right page come first?** nDCG@10, higher is better:
+
+| Asked as… | **Kiara** | BM25 | rg / grep |
+| --- | :-: | :-: | :-: |
+| Questions (*"how do I…?"*) | **0.75** | 0.63 | 0.19 |
+| Keywords (`liveness probe restart`) | **0.84** | 0.79 | 0.49 |
+| Keywords with typos (`livness prbe restart`) | **0.85** | 0.70 | 0.50 |
+| Scientific claims (SciFact, 5,183 abstracts) | **0.74** | 0.68 | 0.03 |
+
+**What does it cost the agent?** Kubernetes questions, per search:
+
+| | **Kiara** | BM25 | rg | grep |
+| --- | :-: | :-: | :-: | :-: |
+| Text the agent reads (median) | **~1.5k tokens** | ~18k | ~165k | ~165k |
+| Answer page in that text | **90%** | 76% | 28% | 28% |
+| Time (p95) | **5 ms** | <1 ms | 55 ms | 1.3 s |
+
+**What does it cost your machine?** For the 16 MB Kubernetes docs: about 330 MB of memory, or about
+540 MB with the question re-ranker described below. Startup takes about a second.
+
+> BM25 here is a plain in-memory index that returns whole files. Kiara's edge over it comes from
+> typo correction, synonyms, matching inside sections, and returning paragraphs instead of files.
+
+### Smarter answers to full questions
+
+Kiara also re-ranks **full questions** by meaning with a small local embedding model (bge-small,
+29 MB, downloaded once). The first start embeds your docs in the background (about 2 minutes for
+1,800 files) and caches them in `~/.cache/kiara-mcp`. Searches work right away and get smarter once
+that's done. Keyword searches never wait for it.
+
+Want a lighter install? Pass `--no-semantic`, or install with `npm install --omit=optional`.
+
 ---
 
-## What you can do with it
+## More from the same index
 
-| You want to… | Run | You get |
-| --- | --- | --- |
-| 🔍 **Add search to your docs site** | `kiara-index ./docs` | A search box that finds the right section even when visitors misspell or use different words, with no backend |
-| 🤖 **Let your AI agent search your docs** | `kiara-mcp ./docs` | A search tool for Claude Desktop, VS Code or any MCP client that returns the most relevant files and the exact paragraphs that answer the question |
-| 🕸️ **Explore and read your docs** | `kiara-viz ./docs` | One HTML file with a map of how your docs connect, typo-tolerant full-text search, and a comfortable paper-style reader. Works offline |
-| 📂 **Own your knowledge in an open format** | `kiara-index ./docs --okf` | Your docs as an [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) bundle: plain Markdown that any OKF tool can read, visualize or extend |
+Kiara is one engine with four ways to use it.
 
-All four start from the same thing you already have: **a folder of Markdown
-or HTML files.**
+| You want to… | Run |
+| --- | --- |
+| Give your AI agent a search tool over your docs | `kiara-mcp ./docs` ([above](#get-started)) |
+| Add a typo-tolerant search box to your docs website, with no backend | `kiara-index ./docs` ([how](#site-search)) |
+| Explore your docs as a map and read them in a beautiful reader | `kiara-viz ./docs` ([how](#visualize)) |
+| Export your docs as an open, agent-readable knowledge bundle | `kiara-index ./docs --okf` ([how](#okf)) |
 
-## What your users experience
-
-Your docs say one thing; people type another. kiara closes that gap:
-
-| Someone searches for… | Your docs actually say… | kiara finds |
-| --- | --- | --- |
-| `paymnt terms` | "Payment terms are net 30…" | **Payments Guide** ✅ *(typo fixed)* |
-| `seutp` | "## Setup" | **Getting Started › Setup** ✅ *(typo fixed)* |
-| `exception handling` | "## Error handling" | **Troubleshooting › Error handling** ✅ *(synonym)* |
-| `upload failure` | "When an upload hits an error…" | **Troubleshooting › Error handling** ✅ *(synonym)* |
-| `uplaod fault` | same | **Troubleshooting › Error handling** ✅ *(typo + synonym)* |
-
-Results point to the **exact section**, with a breadcrumb such as
-`Payments Guide › Refunds`, not just the page.
-
----
+<a id="site-search"></a>
 
 ## 🔍 Add search to your docs site
 
@@ -128,92 +264,6 @@ const { results } = await search.search("refund", { filters: { version: "v2" }, 
 
 ---
 
-## 🤖 Let your AI agent search your docs
-
-Give Claude, Copilot or your own agent **a search tool over your docs**, so
-it answers from your real documentation instead of guessing.
-
-Add this to your MCP client config (Claude Desktop shown; VS Code and other
-clients use the same command):
-
-```json
-{
-  "mcpServers": {
-    "my-docs": {
-      "command": "npx",
-      "args": ["-y", "-p", "@kapoorlabs/kiara-site-search", "kiara-mcp", "/path/to/docs"]
-    }
-  }
-}
-```
-
-Restart the client and ask *"how do refunds work?"*. The agent calls
-`search` and gets the best-matching files with **the exact paragraphs that
-matched and their line numbers** — a small answer instead of whole files, so
-it can quote precisely and open only what it needs:
-
-```json
-{
-  "filename": "payments.md",
-  "title": "Payments Guide",
-  "paragraphMatch": ["Pay with a credit card or bank transfer. Payments fail when the card is expired."],
-  "matchLines": [12]
-}
-```
-
-Pass `"content": "full"` to also get each whole file.
-
-| Tool | What the agent uses it for |
-| --- | --- |
-| `search` | Find the top 5 files for a question (typo- and synonym-tolerant) |
-| `list_documents` | See everything that's available |
-| `get_document` | Read one file in full |
-
-### Why not just let the agent grep?
-
-Agents search docs with `grep`/`rg` by default. On the Kubernetes docs (1,792 files, 50 real questions),
-the agent finds the right file far more often with Kiara, gets the answer ~6× faster than `rg`, and reads ~100× less text:
-
-| Asked as… | Kiara | BM25 | rg / grep |
-| --- | :-: | :-: | :-: |
-| Questions ("how do I…?") | **0.74** | 0.63 | 0.19 |
-| Keywords | **0.84** | 0.79 | 0.49 |
-| Keywords with typos | **0.85** | 0.70 | 0.50 |
-| Scientific claims (SciFact, 5,183 abstracts) | **0.74** | 0.68 | 0.03 |
-
-<sub>nDCG@10, higher is better.</sub>
-
-| Per search (Kubernetes docs) | Kiara | rg | grep |
-| --- | :-: | :-: | :-: |
-| Time (p95) | **9 ms** | 56 ms | 1,249 ms |
-| Text the agent has to read (median) | **~1.5k tokens** | ~165k tokens | ~165k tokens |
-| Right file in what it reads | **90%** | 28% | 28% |
-
-Reproduce it yourself with `npm run bench` (results land in `bench/results/latest.md`).
-
-### Tell your agent to use it
-
-Add this to your `AGENTS.md`, `CLAUDE.md` or `.github/copilot-instructions.md`:
-
-```markdown
-## Searching the docs
-Use the `search` tool from the `my-docs` MCP server for any question about the docs.
-Do not grep or read files blindly: search first, then open only the files it returns
-(with `get_document` or the given line numbers).
-```
-
-### Smarter answers to questions
-
-When `@huggingface/transformers` is installed (it comes with `npm install`), Kiara also re-ranks
-**full questions** by meaning with a small local model (bge-small, nothing leaves your machine).
-The first run embeds your docs in the background (about 2 minutes for 1,800 files) and caches the
-result in `~/.cache/kiara-mcp`; searches work immediately and get smarter once it finishes.
-Keyword searches never wait for it.
-
-Prefer a lighter install? Use `--no-semantic`, or install with `npm install --omit=optional`.
-
-Everything runs locally: your docs never leave your machine.
-
 ---
 
 <a id="visualize"></a>
@@ -297,7 +347,7 @@ is remembered.
 **No special format needed.** Arrows come from the ordinary links you already
 write: `[Refunds](../guides/refunds.md)` in Markdown or `<a href>` in HTML. Folders of docs without any metadata work out of the
 box. Point it at an
-[Open Knowledge Format](#-own-your-knowledge-open-knowledge-format) bundle and
+[Open Knowledge Format](#okf) bundle and
 the arrows also show how concepts relate:
 
 ```bash
@@ -309,6 +359,8 @@ npx kiara-viz ./knowledge -o knowledge-map.html --title "Acme knowledge"
 > ship.
 
 ---
+
+<a id="okf"></a>
 
 ## 📂 Own your knowledge: Open Knowledge Format
 
@@ -379,31 +431,60 @@ npx kiara-mcp ./docs --synonyms synonyms.txt
 
 ---
 
-## Why kiara
+<a id="faq"></a>
 
-| | kiara | Lunr / MiniSearch | Fuse.js | Pagefind | Hosted (Algolia…) |
-| --- | :-: | :-: | :-: | :-: | :-: |
-| No backend, no account | ✅ | ✅ | ✅ | ✅ | ❌ |
-| Forgives typos | ✅ | partial | ✅ | ✅ | ✅ |
-| Understands synonyms out of the box | ✅ | ❌ | ❌ | ❌ | ✅ (configured) |
-| Jumps to the exact section | ✅ | ❌ | ❌ | partial | ✅ |
-| Search tool for AI agents (MCP) | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Interactive map of your docs | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Open Knowledge Format in and out | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Visitors' searches stay private | ✅ | ✅ | ✅ | ✅ | ❌ |
+## FAQ
 
-**Fast:** under 10 ms per search across 1,000 paragraphs, measured in the
-visitor's browser.
+<details>
+<summary><b>Does anything leave my machine?</b></summary>
 
-**Beats grep for agents:** finds the right file more often than BM25 and `rg` on real
-questions, keywords and typos. See [the benchmark](#why-not-just-let-the-agent-grep).
+No. Kiara reads your files, builds the index in memory and answers over stdio. The only download is
+the npm package and, once, the 29 MB embedding model (skip it with `--no-semantic`). No API keys, no
+telemetry.
+</details>
 
-**Great for:** docs sites, handbooks, internal wikis, blogs, and agent
-knowledge bases. Use it anywhere you ship files and want search that just
-works.
+<details>
+<summary><b>Why not just let the agent use grep?</b></summary>
 
-**Not for:** millions of documents or full RAG pipelines. For those, pair it with
-[kiara-rag](https://github.com/kapoorlabs/kiara-rag).
+grep matches words, not meaning, and returns whole files ranked by how often the words appear. Ask
+*"How do I record who did what against the API server?"* and grep's top files are the metrics, API
+concepts and authentication pages; the auditing page that answers it isn't in the top 10. Kiara puts
+it first, with the paragraph that explains it. Across 50 questions, the answer is in what grep hands
+the agent 28% of the time, against 90% for Kiara. See [Proof](#proof).
+</details>
+
+<details>
+<summary><b>How is this different from Context7, DeepWiki or a vector database?</b></summary>
+
+Context7 and DeepWiki serve **public** library docs from their servers. Kiara searches **your own**
+folder (internal docs, a wiki export, an Obsidian vault, specs) on your machine. Unlike a vector
+database, there's nothing to set up: no chunking, no embedding pipeline, no service to run. Point it at
+a folder and it's ready in about a second.
+</details>
+
+<details>
+<summary><b>What can it index, and how big?</b></summary>
+
+Markdown (`.md`, `.mdx`, `.markdown`) and HTML, including front matter, in any folder layout. It's
+built for documentation-sized collections, from a handful of files to tens of thousands of pages. The
+Kubernetes docs (1,792 files, 16 MB) index in about a second and use about 330 MB of memory. For
+millions of documents, use [kiara-rag](https://github.com/kapoorlabs/kiara-rag).
+</details>
+
+<details>
+<summary><b>My team uses its own jargon. Can it learn synonyms?</b></summary>
+
+Yes. See [Teach it your vocabulary](#teach-it-your-vocabulary).
+</details>
+
+<details>
+<summary><b>What is Kiara underneath?</b></summary>
+
+[kiara-ts](https://github.com/kapoorlabs/kiara-ts), a compact search engine for structured data.
+This package turns your docs into a graph of files, sections and paragraphs, indexes it with Kiara, and
+ranks files with typo correction, synonyms and stemming. The same engine runs in Node (MCP server, CLI)
+and in the browser (search box, visualizer, live demo).
+</details>
 
 ---
 
@@ -427,7 +508,7 @@ kiara-viz   <docs-or-okf-dir> [options]   write an interactive map of your docs
 | `--synonyms <file>` | ✅ | ✅ | Use your own synonym groups |
 | `--stopwords <file>` | ✅ | ✅ | Use your own list of ignored words |
 | `--no-normalize` | ✅ | ✅ | Exact-word matching only (no synonyms or word stemming) |
-| `--graph-depth section` | ✅ | ✅ | Smaller index: match sections instead of paragraphs |
+| `--graph-depth <depth>` | ✅ | ✅ | `paragraph` or `section`. `kiara-index` defaults to `paragraph`; `kiara-mcp` defaults to `section`, which uses less memory and still returns matching paragraphs |
 | `--max-file-chars <n>` | | ✅ | Cap how much file text is sent to the agent |
 | `--no-semantic` | | ✅ | Keyword ranking only (skip meaning-based re-ranking of questions) |
 | `--semantic-cache <dir>` | | ✅ | Where to cache document embeddings (default `~/.cache/kiara-mcp`) |

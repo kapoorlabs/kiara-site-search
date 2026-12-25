@@ -11,3 +11,5 @@ bench/.cache/
 bench/results/
 .lead-dev/*
 !.lead-dev/goals*.md
+site/public/data/k8s.json
+site-dist/

@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Kiara — your AI agent stops grepping your docs</title>
+  <meta name="description" content="kiara-mcp gives Claude, Copilot and Cursor a local search tool over your docs. It returns the exact paragraphs that answer the question: about 100× fewer tokens than grep, and more relevant than BM25. Try it live on the Kubernetes docs." />
+  <meta property="og:title" content="Your AI agent greps your docs. Kiara hands it the answer." />
+  <meta property="og:description" content="A local MCP search server for your docs: about 100× fewer tokens than grep, more relevant than BM25, about 5 ms per search. Try it live on the 1,792-file Kubernetes docs, right in your browser." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://kapoorlabs.github.io/kiara-site-search/" />
+  <meta property="og:image" content="https://kapoorlabs.github.io/kiara-site-search/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://kapoorlabs.github.io/kiara-site-search/og.png" />
+  <meta name="theme-color" content="#0b1120" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230b1120'/><circle cx='14' cy='14' r='7' fill='none' stroke='%2322c55e' stroke-width='3'/><path d='M19 19l6 6' stroke='%2322c55e' stroke-width='3' stroke-linecap='round'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <a class="skip" href="#try">Skip to the live demo</a>
+
+  <header class="nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="#top" aria-label="Kiara home">
+        <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><circle cx="14" cy="14" r="7" fill="none" stroke="currentColor" stroke-width="3"/><path d="M19 19l6 6" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+        kiara
+      </a>
+      <nav aria-label="Sections">
+        <a href="#try">Live demo</a>
+        <a href="#start">Get started</a>
+        <a href="#bench">Benchmarks</a>
+        <a href="#faq">FAQ</a>
+        <a class="gh" href="https://github.com/kapoorlabs/kiara-site-search" rel="noopener">
+          <svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+          GitHub
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero wrap">
+      <p class="eyebrow">Open-source MCP server · runs locally · no API keys</p>
+      <h1>Your AI agent greps your docs.<br /><span class="accent">Kiara hands it the answer.</span></h1>
+      <p class="lede">
+        Point <code>kiara-mcp</code> at a folder of Markdown or HTML. Claude, Copilot, Cursor or any MCP agent
+        gets a <strong>search</strong> tool that returns the few paragraphs that answer the question, with
+        line numbers, instead of whole files.
+      </p>
+      <div class="install" role="group" aria-label="Install command">
+        <span class="prompt" aria-hidden="true">$</span>
+        <code id="install-cmd">npx -y -p @kapoorlabs/kiara-site-search kiara-mcp ./docs</code>
+        <button class="copy" type="button" data-copy="install-cmd" aria-label="Copy install command">Copy</button>
+      </div>
+      <div class="cta">
+        <a class="btn primary" href="#try">Try it on the Kubernetes docs</a>
+        <a class="btn ghost" href="#start">Add it to your agent</a>
+      </div>
+      <dl class="stats" id="stats" aria-label="Benchmark highlights on the Kubernetes docs">
+        <div><dt>Tokens per answer</dt><dd><span data-stat="tokens">~100×</span><small>fewer than grep</small></dd></div>
+        <div><dt>Answer in the results</dt><dd><span data-stat="found">90%</span><small data-stat="found-sub">of questions, vs 28% with grep</small></dd></div>
+        <div><dt>Relevance vs BM25</dt><dd><span data-stat="bm25">+18%</span><small>nDCG@10 on questions</small></dd></div>
+        <div><dt>Search time</dt><dd><span data-stat="ms">6 ms</span><small>p95 across 1,792 files</small></dd></div>
+      </dl>
+    </section>
+
+    <section id="try" class="arena" aria-labelledby="try-title">
+      <div class="wrap">
+        <h2 id="try-title">Same question. Two ways to search.</h2>
+        <p class="section-lede">
+          Your browser is indexing the full <strong>Kubernetes documentation</strong> (<span data-corpus="files">1,792</span> files,
+          <span data-corpus="mb">16</span> MB) with the same engine <code>kiara-mcp</code> runs. Ask it anything, and compare
+          what your agent would get from <code>rg</code> with what it gets from Kiara.
+        </p>
+
+        <div class="status" id="status" role="status" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span><span id="status-text">Downloading the Kubernetes docs…</span>
+        </div>
+
+        <form class="ask" id="ask" role="search">
+          <label class="sr-only" for="q">Ask the Kubernetes docs</label>
+          <svg class="ask-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <input id="q" name="q" type="search" autocomplete="off" spellcheck="false"
+                 placeholder="How do I make Kubernetes restart my container when it stops responding?" disabled />
+          <button class="btn primary" type="submit" disabled>Search</button>
+        </form>
+        <div class="chips" id="chips" aria-label="Example questions"></div>
+
+        <div class="verdict" id="verdict" hidden></div>
+
+        <div class="duel" id="duel" hidden>
+          <article class="lane grep" aria-labelledby="grep-title">
+            <header>
+              <h3 id="grep-title"><span class="dot" aria-hidden="true"></span>grep / rg <small>what agents do today</small></h3>
+              <pre class="cmd" id="grep-cmd"></pre>
+            </header>
+            <ol class="hits" id="grep-hits"></ol>
+            <footer class="meter">
+              <div class="meter-label">The agent reads the top 5 files</div>
+              <div class="meter-value" id="grep-tokens">—</div>
+              <div class="bar"><span id="grep-bar"></span></div>
+              <div class="meter-sub" id="grep-sub"></div>
+            </footer>
+          </article>
+
+          <article class="lane kiara" aria-labelledby="kiara-title">
+            <header>
+              <h3 id="kiara-title"><span class="dot" aria-hidden="true"></span>kiara <small>search tool</small></h3>
+              <pre class="cmd" id="kiara-cmd"></pre>
+            </header>
+            <ol class="hits" id="kiara-hits"></ol>
+            <footer class="meter">
+              <div class="meter-label">The agent receives the top 5 results</div>
+              <div class="meter-value" id="kiara-tokens">—</div>
+              <div class="bar"><span id="kiara-bar"></span></div>
+              <div class="meter-sub" id="kiara-sub"></div>
+            </footer>
+          </article>
+        </div>
+        <p class="fineprint">
+          The grep lane ranks files the way <code>rg -i -c</code> does: by the number of lines containing any query word.
+          This page runs Kiara's lexical engine: over all 50 benchmark questions it scores 0.68 nDCG@10 here vs 0.19 for grep.
+          The MCP server also re-ranks full questions with a small local embedding model, which scores higher still (see the benchmarks below).
+          <span class="legend"><span class="rel r2">answer</span><span class="rel r1">related</span> are the benchmark's hand-made relevance labels.</span>
+        </p>
+      </div>
+    </section>
+
+    <section id="start" class="start wrap" aria-labelledby="start-title">
+      <h2 id="start-title">Running in a minute</h2>
+      <p class="section-lede">Needs Node 20+. Your docs never leave your machine.</p>
+      <ol class="steps">
+        <li>
+          <h3><span class="num">1</span>Add Kiara to your agent</h3>
+          <p>Replace <code>/path/to/docs</code> with your docs folder. It indexes on start and has no other setup.</p>
+          <div class="tabs" role="tablist" aria-label="Agent">
+            <button role="tab" aria-selected="true" aria-controls="cfg-claude-code" id="tab-claude-code">Claude Code</button>
+            <button role="tab" aria-selected="false" aria-controls="cfg-copilot" id="tab-copilot" tabindex="-1">Copilot CLI</button>
+            <button role="tab" aria-selected="false" aria-controls="cfg-vscode" id="tab-vscode" tabindex="-1">VS Code</button>
+            <button role="tab" aria-selected="false" aria-controls="cfg-cursor" id="tab-cursor" tabindex="-1">Cursor</button>
+            <button role="tab" aria-selected="false" aria-controls="cfg-desktop" id="tab-desktop" tabindex="-1">Claude Desktop</button>
+          </div>
+          <div class="panel" role="tabpanel" id="cfg-claude-code" aria-labelledby="tab-claude-code">
+            <p class="where">In a terminal:</p>
+            <pre><code id="c1">claude mcp add my-docs -- npx -y -p @kapoorlabs/kiara-site-search kiara-mcp /path/to/docs</code></pre>
+            <button class="copy" type="button" data-copy="c1">Copy</button>
+          </div>
+          <div class="panel" role="tabpanel" id="cfg-copilot" aria-labelledby="tab-copilot" hidden>
+            <p class="where"><code>~/.copilot/mcp-config.json</code></p>
+            <pre><code id="c2">{
+  "mcpServers": {
+    "my-docs": {
+      "type": "local",
+      "command": "npx",
+      "args": ["-y", "-p", "@kapoorlabs/kiara-site-search", "kiara-mcp", "/path/to/docs"],
+      "tools": ["*"]
+    }
+  }
+}</code></pre>
+            <button class="copy" type="button" data-copy="c2">Copy</button>
+          </div>
+          <div class="panel" role="tabpanel" id="cfg-vscode" aria-labelledby="tab-vscode" hidden>
+            <p class="where"><code>.vscode/mcp.json</code></p>
+            <pre><code id="c3">{
+  "servers": {
+    "my-docs": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "-p", "@kapoorlabs/kiara-site-search", "kiara-mcp", "${workspaceFolder}/docs"]
+    }
+  }
+}</code></pre>
+            <button class="copy" type="button" data-copy="c3">Copy</button>
+          </div>
+          <div class="panel" role="tabpanel" id="cfg-cursor" aria-labelledby="tab-cursor" hidden>
+            <p class="where"><code>.cursor/mcp.json</code></p>
+            <pre><code id="c4">{
+  "mcpServers": {
+    "my-docs": {
+      "command": "npx",
+      "args": ["-y", "-p", "@kapoorlabs/kiara-site-search", "kiara-mcp", "/path/to/docs"]
+    }
+  }
+}</code></pre>
+            <button class="copy" type="button" data-copy="c4">Copy</button>
+          </div>
+          <div class="panel" role="tabpanel" id="cfg-desktop" aria-labelledby="tab-desktop" hidden>
+            <p class="where"><code>claude_desktop_config.json</code></p>
+            <pre><code id="c5">{
+  "mcpServers": {
+    "my-docs": {
+      "command": "npx",
+      "args": ["-y", "-p", "@kapoorlabs/kiara-site-search", "kiara-mcp", "/path/to/docs"]
+    }
+  }
+}</code></pre>
+            <button class="copy" type="button" data-copy="c5">Copy</button>
+          </div>
+        </li>
+        <li>
+          <h3><span class="num">2</span>Tell the agent to search first</h3>
+          <p>Add this to <code>AGENTS.md</code>, <code>CLAUDE.md</code> or <code>.github/copilot-instructions.md</code>:</p>
+          <pre><code id="c6">## Searching the docs
+Use the `search` tool from the `my-docs` MCP server for any question
+about the docs. Do not grep or read files blindly: search first, then
+open only the files it returns.</code></pre>
+          <button class="copy" type="button" data-copy="c6">Copy</button>
+        </li>
+        <li>
+          <h3><span class="num">3</span>Ask a question</h3>
+          <p>The agent calls <code>search</code> and gets back a few files with the paragraphs and line numbers that matched:</p>
+          <pre class="json wrap-sample"><code>{
+  "filename": "tasks/configure-pod-container/configure-liveness-readiness-startup-probes.md",
+  "title": "Configure Liveness, Readiness and Startup Probes",
+  "paragraphMatch": ["Many applications running for long periods of time eventually transition to broken states, and cannot recover except by being restarted. Kubernetes provides liveness probes to detect and remedy such situations."],
+  "matchLines": [22]
+}</code></pre>
+          <p class="small">Other tools: <code>get_document</code> reads one file, and <code>list_documents</code> shows what's indexed.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="bench" class="bench" aria-labelledby="bench-title">
+      <div class="wrap">
+        <h2 id="bench-title">Benchmarks you can rerun</h2>
+        <p class="section-lede">
+          50 real questions over the Kubernetes docs, each asked three ways, plus the public SciFact set from BEIR.
+          Scored with nDCG@10 against hand-made relevance labels. Higher is better.
+        </p>
+        <div class="charts" id="charts"></div>
+        <div class="bench-grid">
+          <div class="card">
+            <h3>What the agent has to read</h3>
+            <p class="small">Median tokens per search, Kubernetes questions</p>
+            <div id="tokens-chart"></div>
+          </div>
+          <div class="card">
+            <h3>How long a search takes</h3>
+            <p class="small">p95 milliseconds per search, Kubernetes questions</p>
+            <div id="latency-chart"></div>
+          </div>
+        </div>
+        <p class="fineprint">
+          Reproduce with <code>npm run bench</code>. The methodology, query sets and labels are in
+          <a href="https://github.com/kapoorlabs/kiara-site-search/tree/main/bench">bench/</a>.
+          Memory: about 330 MB for the 16 MB Kubernetes docs, or about 540 MB with the semantic re-ranker.
+        </p>
+      </div>
+    </section>
+
+    <section class="more wrap" aria-labelledby="more-title">
+      <h2 id="more-title">Same index, three more uses</h2>
+      <div class="cards">
+        <a class="card link" href="https://github.com/kapoorlabs/kiara-site-search#visualize">
+          <h3>Read and explore your docs</h3>
+          <p><code>kiara-viz ./docs</code> produces one offline HTML file with a link map of your docs, typo-tolerant search and a warm paper-style reader that renders Mermaid and images.</p>
+          <span class="more-link">kiara-viz →</span>
+        </a>
+        <a class="card link" href="https://github.com/kapoorlabs/kiara-site-search#-add-search-to-your-docs-site">
+          <h3>Search box for your docs site</h3>
+          <p><code>kiara-index ./docs</code> plus a <code>&lt;kiara-search&gt;</code> tag gives you typo- and synonym-tolerant site search with no backend.</p>
+          <span class="more-link">Site search →</span>
+        </a>
+        <a class="card link" href="https://github.com/kapoorlabs/kiara-site-search#-own-your-knowledge-in-an-open-format">
+          <h3>Own your knowledge</h3>
+          <p>Export your docs as an Open Knowledge Format bundle: plain Markdown with typed links that any OKF tool can read.</p>
+          <span class="more-link">OKF export →</span>
+        </a>
+      </div>
+    </section>
+
+    <section id="faq" class="faq wrap" aria-labelledby="faq-title">
+      <h2 id="faq-title">Questions</h2>
+      <details>
+        <summary>Does anything leave my machine?</summary>
+        <p>No. Indexing, search and the optional embedding model all run locally. There are no API keys, accounts or telemetry.</p>
+      </details>
+      <details>
+        <summary>Why not just let the agent use grep?</summary>
+        <p>grep finds every file that mentions a word, ranked by how often it does. The agent then reads whole files to find the answer, and long reference pages crowd out the page that actually explains it. Kiara ranks by relevance, forgives typos, knows that "pod" and "pods" are the same word, and returns only the paragraphs that match. The agent gets the right file more often and reads about 100× less.</p>
+      </details>
+      <details>
+        <summary>How is this different from Context7 or DeepWiki?</summary>
+        <p>Those serve public library docs from a hosted service. Kiara indexes <em>your</em> folder (internal wikis, design docs, runbooks, Obsidian vaults, private product docs) on your machine.</p>
+      </details>
+      <details>
+        <summary>What can it index, and how big?</summary>
+        <p>Markdown and HTML, including <a href="https://github.com/open-knowledge-format/open-knowledge-format">OKF</a> bundles. The 1,792-file Kubernetes docs (16 MB) index in about a second and use about 330 MB of RAM. <code>--max-file-chars</code> caps very large files.</p>
+      </details>
+      <details>
+        <summary>What is the "semantic" re-ranker?</summary>
+        <p>When a search looks like a full question, Kiara re-ranks its candidates with bge-small, a 30 MB embedding model that runs locally. The first start embeds your docs in the background and caches the result, and searches work in the meantime. Turn it off with <code>--no-semantic</code>.</p>
+      </details>
+      <details>
+        <summary>What is Kiara underneath?</summary>
+        <p><a href="https://github.com/kapoorlabs/kiara-ts">kiara-ts</a> is an in-memory keyword search engine with typo correction, stemming and synonyms. kiara-site-search builds a knowledge graph of your docs on top of it and ranks files with field-weighted BM25F.</p>
+      </details>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-inner">
+      <p>MIT licensed · <a href="https://github.com/kapoorlabs/kiara-site-search">GitHub</a> · <a href="https://www.npmjs.com/package/@kapoorlabs/kiara-site-search">npm</a></p>
+      <p class="small">Demo corpus: <a href="https://github.com/kubernetes/website">Kubernetes documentation</a>, © The Kubernetes Authors, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</p>
+    </div>
+  </footer>
+
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

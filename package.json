@@ -37,7 +37,7 @@
     "kiara-viz": "dist/viz/cli.js"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p site",
     "build:viewer": "node scripts/build-viewer.mjs",
     "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && npm run build:viewer && tsc -p tsconfig.build.json && node -e \"require('node:fs').cpSync('src/viz/assets','dist/viz/assets',{recursive:true})\"",
     "bench": "npm run build && node bench/fetch.mjs && node bench/run.mjs",
@@ -47,7 +47,10 @@
     "build:demo": "vite build demo --outDir ../demo-dist --emptyOutDir",
     "demo": "npm run build && npm run index:demo && npm run build:demo && node scripts/serve.mjs demo-dist 4173",
     "mcp:demo": "npm run build && node scripts/mcp-demo.mjs",
-    "viz:demo": "node dist/viz/cli.js demo/docs -o demo/public/docs-graph.html --title \"Kiara demo docs\""
+    "viz:demo": "node dist/viz/cli.js demo/docs -o demo/public/docs-graph.html --title \"Kiara demo docs\"",
+    "site:data": "npm run build && node bench/fetch.mjs k8s && node scripts/site-data.mjs",
+    "site:dev": "vite --config site/vite.config.mjs",
+    "site:build": "vite build --config site/vite.config.mjs"
   },
   "dependencies": {
     "@kapoorlabs/kiara-ts": "^1.2.2",
