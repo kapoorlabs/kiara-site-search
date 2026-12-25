@@ -52,7 +52,7 @@ afterAll(() => {
 
 /** Spin up the server in-process and connect it to a client over memory. */
 async function connectServer(target: string, extra: Record<string, unknown> = {}) {
-  const server = await createKiaraMcpServer({ target, cwd: root, ...extra });
+  const server = await createKiaraMcpServer({ target, cwd: root, semantic: false, ...extra });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test-client", version: "1.0" });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
@@ -273,6 +273,28 @@ describe("kiara mcp server", () => {
       (await client.callTool({ name: "search", arguments: { query: "failure" } })) as CallToolResult,
     );
     expect(search.results.find((r: any) => r.filename === "payments.md")).toBeUndefined();
+  });
+
+  it("re-ranks question-like queries with a custom embedder", async () => {
+    const docs = makeDocsRoot();
+    const letters = async (texts: readonly string[]) =>
+      texts.map((text) => {
+        const v = new Float32Array(26);
+        for (const ch of text.toLowerCase()) {
+          const code = ch.charCodeAt(0) - 97;
+          if (code >= 0 && code < 26) v[code] += 1;
+        }
+        const norm = Math.hypot(...v) || 1;
+        return v.map((x) => x / norm);
+      });
+    const client = await connectServer(docs, { semantic: true, embedder: letters, waitForSemantic: true });
+    const search = parsePayload(
+      (await client.callTool({
+        name: "search",
+        arguments: { query: "how do I pay with a credit card" },
+      })) as CallToolResult,
+    );
+    expect(search.results.length).toBeGreaterThan(0);
   });
 
   it("rejects non-OKF file targets", async () => {

@@ -6,6 +6,7 @@ export * from "./indexer.js";
 export * from "./searcher.js";
 export * from "./ranker.js";
 export * from "./fusion.js";
+export * from "./semantic.js";
 export * from "./embedder.js";
 export * from "./pipeline/stopwords.js";
 export * from "./pipeline/synonyms.js";

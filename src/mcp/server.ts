@@ -14,8 +14,9 @@
  * (--okf-out <dir>). Server code never writes to stdout — stdout is the MCP
  * protocol channel; diagnostics go to stderr.
  */
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { resolve, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -31,6 +32,8 @@ import type { SynonymGroup } from "../pipeline/synonyms.js";
 import { RAW_MARKER, buildPipelineMeta } from "../pipeline/normalize.js";
 import type { PipelineMeta } from "../pipeline/normalize.js";
 import { createFileRanker, type FileRanker } from "../ranker.js";
+import { fuseScores, isQuestionLike } from "../fusion.js";
+import { createSemanticIndex, defaultSemanticCacheDir, loadTransformersEmbedder, type Embedder, type SemanticIndex } from "../semantic.js";
 import type { FieldSpec, SiteSearchBundleV2 } from "../types.js";
 
 /** Server version reported during the MCP initialize handshake. */
@@ -57,6 +60,14 @@ export interface KiaraMcpOptions {
   readonly maxFileChars?: number;
   /** Row pool per search call (default 200; widened automatically when one file crowds out others). */
   readonly rowPool?: number;
+  /** Re-rank question-like queries with a local embedding model (default true; needs the optional @huggingface/transformers). */
+  readonly semantic?: boolean;
+  /** Directory for cached chunk vectors (default ~/.cache/kiara-mcp). */
+  readonly semanticCacheDir?: string;
+  /** Wait for all chunk vectors before serving (default false: embed in the background, lexical until ready). */
+  readonly waitForSemantic?: boolean;
+  /** Custom embedder (tests / other models). Overrides the built-in transformers.js model. */
+  readonly embedder?: Embedder;
   /** Base directory for resolving relative paths (default: process.cwd()). */
   readonly cwd?: string;
   /** Diagnostics sink (default: stderr — never stdout, the protocol channel). */
@@ -68,6 +79,7 @@ interface KiaraIndex {
   readonly graph: KnowledgeGraph;
   readonly bundle: SiteSearchBundleV2;
   readonly ranker: FileRanker;
+  readonly semantic: SemanticIndex | null;
   /** Root directory of the docs or bundle (raw file reads). */
   readonly docsRoot: string | null;
   /** Char cap applied to file content — both indexed and returned to the LLM. */
@@ -137,14 +149,41 @@ async function buildIndex(options: KiaraMcpOptions): Promise<KiaraIndex> {
   });
 
   const bundle = bundleFromGraph(graph, { fields, meta: buildPipelineMetaFrom(options) });
+  const semantic = await buildSemantic(options, capped, source.root ?? resolve(cwd, options.target), log);
   return {
     graph,
     bundle,
     ranker: createFileRanker(bundle, { documents: capped }),
+    semantic,
     docsRoot: source.root,
     maxFileChars: options.maxFileChars,
     rowPool: options.rowPool,
   };
+}
+
+async function buildSemantic(
+  options: KiaraMcpOptions,
+  documents: readonly { readonly path: string; readonly content: string }[],
+  root: string,
+  log: (message: string) => void,
+): Promise<SemanticIndex | null> {
+  if (options.semantic === false) return null;
+  const embed = options.embedder ?? (await loadTransformersEmbedder());
+  if (!embed) {
+    log("semantic re-ranking off (optional dependency @huggingface/transformers not installed)");
+    return null;
+  }
+  const dir = options.semanticCacheDir
+    ? resolve(options.cwd ?? process.cwd(), options.semanticCacheDir)
+    : defaultSemanticCacheDir();
+  const id = createHash("sha1").update(root).digest("hex").slice(0, 16);
+  const semantic = await createSemanticIndex(documents, {
+    embed,
+    cacheFile: options.embedder ? null : join(dir, id),
+    log,
+  });
+  if (options.waitForSemantic) await semantic.whenReady;
+  return semantic;
 }
 
 function buildPipelineMetaFrom(options: KiaraMcpOptions): PipelineMeta {
@@ -189,7 +228,14 @@ async function runSearch(
   limit: number,
   full: boolean,
 ): Promise<McpSearchPayload> {
-  const outcome = index.ranker.rank(query, limit);
+  const semantic = index.semantic;
+  const outcome =
+    semantic?.ready && isQuestionLike(query)
+      ? await index.ranker.rankWith(query, limit, async (pool, { correctedQuery }) => {
+          const cosine = await semantic.cosineByFile(correctedQuery, pool.map((p) => p.path));
+          return cosine && fuseScores(pool, cosine);
+        })
+      : index.ranker.rank(query, limit);
   const payload: McpSearchPayload = {
     query,
     results: outcome.files.map((hit) => ({
@@ -364,6 +410,11 @@ function errorResult(error: unknown): CallToolResult {
 export async function createKiaraMcpServer(options: KiaraMcpOptions): Promise<McpServer> {
   const index = await buildIndex(options);
   const server = new McpServer({ name: "kiara-mcp", version: MCP_SERVER_VERSION });
+  const close = server.close.bind(server);
+  server.close = async () => {
+    index.semantic?.dispose();
+    await close();
+  };
 
   server.registerTool(
     "search",

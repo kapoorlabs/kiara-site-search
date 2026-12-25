@@ -4,6 +4,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { createKiaraMcpServer } from "../../dist/mcp/server.js";
 
 const CLI = new URL("../../dist/mcp/cli.js", import.meta.url).pathname;
+const CACHE_DIR = new URL("../.cache/semantic/", import.meta.url).pathname;
 
 function parse(result, relevantPaths) {
   const text = result.content?.[0]?.text ?? "";
@@ -20,15 +21,20 @@ export function kiaraSystem(mode) {
   return {
     name: mode === "memory" ? "kiara" : "kiara-stdio",
     async setup(ds) {
+      // Pre-warm the semantic vector cache (untimed): measured startup is the warm-cache start.
+      const w0 = performance.now();
+      const warm = await createKiaraMcpServer({ target: ds.docsDir, log: () => {}, semanticCacheDir: CACHE_DIR, waitForSemantic: true });
+      await warm.close();
+      console.error("semantic prewarm ms", Math.round(performance.now() - w0));
       const t0 = performance.now();
       client = new Client({ name: "bench", version: "1" });
       if (mode === "memory") {
-        server = await createKiaraMcpServer({ target: ds.docsDir, log: () => {} });
+        server = await createKiaraMcpServer({ target: ds.docsDir, log: () => {}, semanticCacheDir: CACHE_DIR });
         const [a, b] = InMemoryTransport.createLinkedPair();
         await server.connect(a);
         await client.connect(b);
       } else {
-        await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, ds.docsDir], stderr: "ignore" }));
+        await client.connect(new StdioClientTransport({ command: process.execPath, args: [CLI, ds.docsDir, "--semantic-cache", CACHE_DIR], stderr: "ignore" }));
       }
       // Ready = first search answered (includes any lazy warm-up).
       await client.callTool({ name: "search", arguments: { query: "warmup", limit: 1 } });

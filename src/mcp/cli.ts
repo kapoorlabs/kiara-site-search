@@ -25,10 +25,13 @@ Options:
   --max-file-chars <n> Truncate indexed file content to n characters (default: off)
   --row-pool <n>       Row pool per search call (default: 200; raised automatically
                        when one file crowds out the requested result count)
+  --no-semantic        Lexical only: skip local embedding re-rank of questions
+  --semantic-cache <d> Directory for cached chunk vectors (default ~/.cache/kiara-mcp)
+  --wait-semantic      Embed all docs before serving (default: background)
   -h, --help           Show this help
 
 Tools exposed to the MCP client:
-  search { query, limit? }    Top files with matched paragraphs + full file content
+  search { query, limit?, content? }  Top files with best passages (+ full files with content: "full")
   list_documents {}           Every indexed document (path, title, type, paragraphs)
   get_document { path }       Full text of one document
 
@@ -49,6 +52,9 @@ interface ParsedMcpArgs {
   okfOut: string | null;
   maxFileChars?: number;
   rowPool?: number;
+  semantic: boolean;
+  semanticCacheDir?: string;
+  waitForSemantic: boolean;
   help: boolean;
 }
 
@@ -62,6 +68,8 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
     baseUrl: "",
     fields: [],
     okfOut: null,
+    semantic: true,
+    waitForSemantic: false,
     help: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -105,6 +113,12 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
         fail(`Invalid --row-pool "${raw}" (expected a positive integer)`);
       }
       options.rowPool = value;
+    } else if (arg === "--no-semantic") {
+      options.semantic = false;
+    } else if (arg === "--semantic-cache") {
+      options.semanticCacheDir = argv[++i] ?? fail("Missing value for --semantic-cache");
+    } else if (arg === "--wait-semantic") {
+      options.waitForSemantic = true;
     } else if (arg.startsWith("-")) {
       fail(`Unknown option "${arg}"`);
     } else if (!options.target) {
