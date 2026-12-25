@@ -17,7 +17,7 @@ Options:
   --synonyms <file>    Synonym file — replaces the built-in seed
   --no-normalize       Index raw tokens: skip stop-word removal, stemming and
                        synonyms
-  --graph-depth <d>    Deepest graph node: paragraph | section (default: paragraph)
+  --graph-depth <d>    Deepest graph node: section | paragraph (default: section)
   --base-url <prefix>  Prefix for page URLs, e.g. "/docs/" (docs mode)
   --field name:type    Extra structured field from front matter; type is
                        text | number | boolean (repeatable)
@@ -64,7 +64,7 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
     stopwordsFile: null,
     synonymsFile: null,
     normalize: true,
-    graphDepth: "paragraph",
+    graphDepth: "section",
     baseUrl: "",
     fields: [],
     okfOut: null,

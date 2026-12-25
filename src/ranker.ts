@@ -58,14 +58,20 @@ export interface FileRankerOptions {
   readonly passagesPerFile?: number;
   /** Max characters per passage text (default 700). Longer passages are cut at a word boundary + "…". */
   readonly passageChars?: number;
+  /**
+   * Paragraphs of a file, parsed on demand for the returned files only. Give it when rows are coarser than
+   * paragraphs (section-depth graphs) so passages stay paragraph-sized; without it, passages are row texts.
+   */
+  readonly paragraphs?: (path: string) => readonly { readonly text: string; readonly plain: string; readonly headings: readonly string[] }[] | null;
 }
 
-type Field = "T" | "H" | "B";
-const FIELDS: readonly Field[] = ["T", "H", "B"];
+/** Field order: title/path, headings, body. */
+const FIELD_COUNT = 3;
+const [T, H, B] = [0, 1, 2] as const;
 /** Field weights: title/path, headings, body. */
-const WEIGHT: Record<Field, number> = { T: 3, H: 2, B: 1 };
+const WEIGHT = [3, 2, 1] as const;
 /** Per-field length normalization (BM25F b). */
-const LENGTH_NORM: Record<Field, number> = { T: 0.3, H: 0.5, B: 0.5 };
+const LENGTH_NORM = [0.3, 0.5, 0.5] as const;
 const K1 = 1.2;
 /** Blend weight of the exact-surface channel (stems, no synonym folding) over the top lexical pool. */
 const EXACT_WEIGHT = 0.3;
@@ -74,19 +80,89 @@ const EXACT_POOL = 100;
 const QUERY_FILLER = ["make", "sure", "need", "want", "use", "using", "way", "able", "possible", "happen", "happens"];
 const CANDIDATE_LAYERS = ["fileTerms", "headingTerms", "paragraphTerms"] as const;
 
-interface FileStats {
-  readonly path: string;
-  readonly T: Map<string, number>;
-  readonly H: Map<string, number>;
-  B: Map<string, number>;
-  lenT: number;
-  lenH: number;
-  lenB: number;
-  readonly headings: Set<string>;
-  readonly rows: SearchRowV2[];
+/**
+ * One scoring channel as compressed postings (CSR): per field, the postings of
+ * term id `t` are `docs/tf[start[t] .. start[t + 1])`, docs ascending. Typed
+ * arrays keep a corpus of thousands of files in a few MB instead of one Map per
+ * file and field.
+ */
+interface Channel {
+  readonly vocab: Map<string, number>;
+  readonly start: readonly Uint32Array[];
+  readonly docs: readonly Uint32Array[];
+  readonly tf: readonly Uint32Array[];
+  readonly len: readonly Uint32Array[];
+  readonly df: Uint32Array;
+  readonly avg: readonly number[];
 }
 
-interface ExactStats { T: Map<string, number>; H: Map<string, number>; B: Map<string, number>; lenT: number; lenH: number; lenB: number; }
+class ChannelBuilder {
+  readonly vocab = new Map<string, number>();
+  private readonly ids: number[][] = [[], [], []];
+  private readonly docIds: number[][] = [[], [], []];
+  private readonly counts: number[][] = [[], [], []];
+  private readonly df: number[] = [];
+  private readonly lastDoc: number[] = [];
+  readonly len: Uint32Array[];
+  private docsWithStats = 0;
+
+  constructor(private readonly n: number) {
+    this.len = [new Uint32Array(n), new Uint32Array(n), new Uint32Array(n)];
+  }
+
+  /** Add one document's per-field term counts and lengths. Call in ascending doc order. */
+  add(doc: number, fields: readonly Map<string, number>[], lens: readonly number[]): void {
+    this.docsWithStats++;
+    for (let k = 0; k < FIELD_COUNT; k++) {
+      this.len[k]![doc] = lens[k]!;
+      for (const [term, count] of fields[k]!) {
+        let id = this.vocab.get(term);
+        if (id === undefined) {
+          id = this.vocab.size;
+          this.vocab.set(term, id);
+          this.df.push(0);
+          this.lastDoc.push(-1);
+        }
+        if (this.lastDoc[id] !== doc) {
+          this.lastDoc[id] = doc;
+          this.df[id]!++;
+        }
+        this.ids[k]!.push(id);
+        this.docIds[k]!.push(doc);
+        this.counts[k]!.push(count);
+      }
+    }
+  }
+
+  build(): Channel {
+    const size = this.vocab.size;
+    const start: Uint32Array[] = [];
+    const docs: Uint32Array[] = [];
+    const tf: Uint32Array[] = [];
+    const avg: number[] = [];
+    for (let k = 0; k < FIELD_COUNT; k++) {
+      const ids = this.ids[k]!;
+      const offsets = new Uint32Array(size + 1);
+      for (const id of ids) offsets[id + 1]!++;
+      for (let t = 0; t < size; t++) offsets[t + 1]! += offsets[t]!;
+      const cursor = offsets.slice(0, size);
+      const d = new Uint32Array(ids.length);
+      const c = new Uint32Array(ids.length);
+      for (let p = 0; p < ids.length; p++) {
+        const at = cursor[ids[p]!]!++;
+        d[at] = this.docIds[k]![p]!;
+        c[at] = this.counts[k]![p]!;
+      }
+      start.push(offsets);
+      docs.push(d);
+      tf.push(c);
+      let total = 0;
+      for (const value of this.len[k]!) total += value;
+      avg.push(total / Math.max(this.docsWithStats, 1) || 1);
+    }
+    return { vocab: this.vocab, start, docs, tf, len: this.len, df: Uint32Array.from(this.df), avg };
+  }
+}
 
 function terms(value: unknown): string[] {
   return typeof value === "string" && value !== "" ? value.split(" ").filter((t) => t !== "") : [];
@@ -123,31 +199,23 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
   store.prepare();
   const keyword = new KeywordSearch(store);
 
-  const files = new Map<string, FileStats>();
+  // Files in first-row order; doc index = position.
+  const docIndex = new Map<string, number>();
+  const paths: string[] = [];
+  const rowsOf: SearchRowV2[][] = [];
   for (const row of bundle.rows as SearchRowV2[]) {
-    let f = files.get(row.path);
-    if (!f) {
-      f = { path: row.path, T: new Map(), H: new Map(), B: new Map(), lenT: 0, lenH: 0, lenB: 0, headings: new Set(), rows: [] };
-      files.set(row.path, f);
-      for (const t of terms(row.fileTerms)) {
-        f.T.set(t, 1);
-        f.lenT++;
-      }
+    let d = docIndex.get(row.path);
+    if (d === undefined) {
+      d = paths.length;
+      docIndex.set(row.path, d);
+      paths.push(row.path);
+      rowsOf.push([]);
     }
-    const heading = typeof row.headingTerms === "string" ? row.headingTerms : "";
-    if (!f.headings.has(heading)) {
-      f.headings.add(heading);
-      for (const t of terms(heading)) {
-        bump(f.H, t);
-        f.lenH++;
-      }
-    }
-    for (const t of terms(row.paragraphTerms)) {
-      bump(f.B, t);
-      f.lenB++;
-    }
-    f.rows.push(row);
+    rowsOf[d]!.push(row);
   }
+  const N = paths.length;
+  const contentByPath = new Map<string, string>();
+  for (const doc of options.documents ?? []) if (!contentByPath.has(doc.path)) contentByPath.set(doc.path, doc.content);
 
   // Exact-surface channel: stems without synonym folding, blended over the top lexical pool.
   const noSynonyms = new Map<string, string>();
@@ -161,101 +229,152 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
     return value;
   };
   const split = (text: string): string[] => text.toLowerCase().split(/[\p{P}\p{S}\s]+/u).filter(Boolean);
-  const exactByPath = new Map<string, ExactStats>();
-  const exactDf = new Map<string, number>();
-  if (options.documents) {
-    const cache = new Map<string, string | null>();
-    const normToken = (token: string): string | null => {
-      let value = cache.get(token);
-      if (value === undefined) {
-        value = normalize(token)[0] ?? null;
-        cache.set(token, value);
+  const normCache = new Map<string, string | null>();
+  const normToken = (token: string): string | null => {
+    let value = normCache.get(token);
+    if (value === undefined) {
+      value = normalize(token)[0] ?? null;
+      normCache.set(token, value);
+    }
+    return value;
+  };
+
+  const exactEnabled = pipeline.mode === "pipeline";
+  const main = new ChannelBuilder(N);
+  const exactBuilder = new ChannelBuilder(N);
+  const hasExact = new Uint8Array(N);
+  for (let d = 0; d < N; d++) {
+    const rows = rowsOf[d]!;
+    const fT = new Map<string, number>();
+    const fH = new Map<string, number>();
+    let fB = new Map<string, number>();
+    let lenT = 0;
+    let lenH = 0;
+    let lenB = 0;
+    for (const t of terms(rows[0]!.fileTerms)) {
+      fT.set(t, 1);
+      lenT++;
+    }
+    const headings = new Set<string>();
+    for (const row of rows) {
+      const heading = typeof row.headingTerms === "string" ? row.headingTerms : "";
+      if (!headings.has(heading)) {
+        headings.add(heading);
+        for (const t of terms(heading)) {
+          bump(fH, t);
+          lenH++;
+        }
       }
-      return value;
-    };
-    const exact = pipeline.mode === "pipeline";
-    for (const doc of options.documents) {
-      const f = files.get(doc.path);
-      if (!f) continue;
-      f.B = new Map();
-      f.lenB = 0;
-      const st: ExactStats | null = exact ? { T: new Map(), H: new Map(), B: new Map(), lenT: 0, lenH: 0, lenB: 0 } : null;
-      if (st) {
-        for (const token of split(doc.path.replace(/\.[a-z]+$/, "") + " " + (f.rows[0]?.title ?? ""))) {
+    }
+    const content = contentByPath.get(paths[d]!);
+    if (content === undefined) {
+      for (const row of rows) {
+        for (const t of terms(row.paragraphTerms)) {
+          bump(fB, t);
+          lenB++;
+        }
+      }
+      main.add(d, [fT, fH, fB], [lenT, lenH, lenB]);
+      continue;
+    }
+    fB = new Map();
+    const xT = new Map<string, number>();
+    const xH = new Map<string, number>();
+    const xB = new Map<string, number>();
+    let xLenT = 0;
+    let xLenH = 0;
+    let xLenB = 0;
+    if (exactEnabled) {
+      for (const token of split(paths[d]!.replace(/\.[a-z]+$/, "") + " " + (rows[0]?.title ?? ""))) {
+        const t = exactToken(token);
+        if (t === null) continue;
+        xT.set(t, 1);
+        xLenT++;
+      }
+      for (const line of content.split("\n")) {
+        if (!/^#{1,6}\s/.test(line)) continue;
+        for (const token of split(line)) {
           const t = exactToken(token);
           if (t === null) continue;
-          st.T.set(t, 1);
-          st.lenT++;
+          bump(xH, t);
+          xLenH++;
         }
-        for (const line of doc.content.split("\n")) {
-          if (!/^#{1,6}\s/.test(line)) continue;
-          for (const token of split(line)) {
-            const t = exactToken(token);
-            if (t === null) continue;
-            bump(st.H, t);
-            st.lenH++;
-          }
-        }
-      }
-      for (const token of doc.content.toLowerCase().split(/[\p{P}\p{S}\s]+/u)) {
-        if (token === "") continue;
-        if (st) {
-          const x = exactToken(token);
-          if (x !== null) { bump(st.B, x); st.lenB++; }
-        }
-        const t = normToken(token);
-        if (t === null) continue;
-        bump(f.B, t);
-        f.lenB++;
-      }
-      if (st) {
-        exactByPath.set(doc.path, st);
-        for (const t of new Set([...st.T.keys(), ...st.H.keys(), ...st.B.keys()])) bump(exactDf, t);
       }
     }
+    for (const token of content.toLowerCase().split(/[\p{P}\p{S}\s]+/u)) {
+      if (token === "") continue;
+      if (exactEnabled) {
+        const x = exactToken(token);
+        if (x !== null) {
+          bump(xB, x);
+          xLenB++;
+        }
+      }
+      const t = normToken(token);
+      if (t === null) continue;
+      bump(fB, t);
+      lenB++;
+    }
+    main.add(d, [fT, fH, fB], [lenT, lenH, lenB]);
+    if (exactEnabled) {
+      exactBuilder.add(d, [xT, xH, xB], [xLenT, xLenH, xLenB]);
+      hasExact[d] = 1;
+    }
   }
+  normCache.clear();
+  const lex = main.build();
+  const exact = exactBuilder.build();
 
-  const all = [...files.values()];
-  const N = all.length;
-  const avg: Record<Field, number> = {
-    T: all.reduce((a, f) => a + f.lenT, 0) / Math.max(N, 1) || 1,
-    H: all.reduce((a, f) => a + f.lenH, 0) / Math.max(N, 1) || 1,
-    B: all.reduce((a, f) => a + f.lenB, 0) / Math.max(N, 1) || 1,
+  const idfOf = (ch: Channel, id: number): number => {
+    const n = ch.df[id] ?? 0;
+    return n === 0 ? 0 : Math.log(1 + (N - n + 0.5) / (n + 0.5));
   };
-  const df = new Map<string, number>();
-  for (const f of all) {
-    for (const t of new Set([...f.T.keys(), ...f.H.keys(), ...f.B.keys()])) bump(df, t);
-  }
   const idf = (t: string): number => {
-    const n = df.get(t) ?? 0;
-    return n === 0 ? 0 : Math.log(1 + (N - n + 0.5) / (n + 0.5));
+    const id = lex.vocab.get(t);
+    return id === undefined ? 0 : idfOf(lex, id);
   };
-  const exactAll = [...exactByPath.values()];
-  const exactAvg: Record<Field, number> = {
-    T: exactAll.reduce((a, x) => a + x.lenT, 0) / Math.max(exactAll.length, 1) || 1,
-    H: exactAll.reduce((a, x) => a + x.lenH, 0) / Math.max(exactAll.length, 1) || 1,
-    B: exactAll.reduce((a, x) => a + x.lenB, 0) / Math.max(exactAll.length, 1) || 1,
-  };
-  const exactIdf = (t: string): number => {
-    const n = exactDf.get(t) ?? 0;
-    return n === 0 ? 0 : Math.log(1 + (N - n + 0.5) / (n + 0.5));
-  };
-  const exactFiller = new Set(QUERY_FILLER.map(exactToken).filter((t): t is string => t !== null));
-  const exactLen = (x: ExactStats, k: Field): number => (k === "T" ? x.lenT : k === "H" ? x.lenH : x.lenB);
-  function exactScore(x: ExactStats, qTerms: readonly string[]): number {
-    let s = 0;
-    for (const t of qTerms) {
-      let tf = 0;
-      for (const k of FIELDS) {
-        const c = x[k].get(t);
-        if (c) tf += (WEIGHT[k] * c) / (1 - LENGTH_NORM[k] + (LENGTH_NORM[k] * exactLen(x, k)) / exactAvg[k]);
+
+  // Scratch buffers reused across queries (scoring is synchronous).
+  const allowed = new Uint8Array(N);
+  const weighted = new Float64Array(N);
+  const totals = new Float64Array(N);
+
+  /** BM25F over `docs` (written into `totals`, which the caller must reset). */
+  function scoreInto(ch: Channel, docs: readonly number[], queryTerms: readonly string[]): void {
+    for (const d of docs) allowed[d] = 1;
+    const touched: number[] = [];
+    for (const t of queryTerms) {
+      const id = ch.vocab.get(t);
+      if (id === undefined) continue;
+      for (let k = 0; k < FIELD_COUNT; k++) {
+        const docs_ = ch.docs[k]!;
+        const tf = ch.tf[k]!;
+        const len = ch.len[k]!;
+        const b = LENGTH_NORM[k];
+        const avg = ch.avg[k]!;
+        for (let p = ch.start[k]![id]!, end = ch.start[k]![id + 1]!; p < end; p++) {
+          const d = docs_[p]!;
+          if (allowed[d] === 0) continue;
+          if (weighted[d] === 0) touched.push(d);
+          weighted[d] += (WEIGHT[k] * tf[p]!) / (1 - b + (b * len[d]!) / avg);
+        }
       }
-      if (tf > 0) s += (exactIdf(t) * tf) / (K1 + tf);
+      const w = idfOf(ch, id);
+      for (const d of touched) {
+        const x = weighted[d]!;
+        totals[d] += (w * x) / (K1 + x);
+        weighted[d] = 0;
+      }
+      touched.length = 0;
     }
-    return s;
+    for (const d of docs) allowed[d] = 0;
   }
 
-  const corrector = createQueryCorrector(new Set(df.keys()), normalize, (t) => df.get(t) ?? 0);
+  const corrector = createQueryCorrector(new Set(lex.vocab.keys()), normalize, (t) => {
+    const id = lex.vocab.get(t);
+    return id === undefined ? 0 : lex.df[id]!;
+  });
+  const exactFiller = new Set(QUERY_FILLER.map(exactToken).filter((t): t is string => t !== null));
   const filler = new Set(
     QUERY_FILLER.flatMap((w) =>
       pipeline.mode === "pipeline"
@@ -265,14 +384,12 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
   );
   const passagesPerFile = options.passagesPerFile ?? 3;
   const passageChars = options.passageChars ?? 700;
-  const contentByPath = new Map<string, string>();
-  for (const doc of options.documents ?? []) contentByPath.set(doc.path, doc.content);
 
   function lineOf(path: string, text: string): number | null {
     const content = contentByPath.get(path);
     if (!content) return null;
     // Probe with the first line of the paragraph, shortened; inline markdown may differ, so try shorter probes.
-    const first = text.split("\n")[0].trim();
+    const first = text.split("\n")[0]!.trim();
     for (const size of [60, 30, 15]) {
       const probe = first.slice(0, size);
       if (probe.length < 8) break;
@@ -288,40 +405,58 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
     return text.slice(0, cut > passageChars / 2 ? cut : passageChars) + "…";
   }
 
-  const len = (f: FileStats, k: Field): number => (k === "T" ? f.lenT : k === "H" ? f.lenH : f.lenB);
-  function score(f: FileStats, queryTerms: readonly string[]): number {
-    let s = 0;
-    for (const t of queryTerms) {
-      let tf = 0;
-      for (const k of FIELDS) {
-        const c = f[k].get(t);
-        if (c) tf += (WEIGHT[k] * c) / (1 - LENGTH_NORM[k] + (LENGTH_NORM[k] * len(f, k)) / avg[k]);
-      }
-      if (tf > 0) s += (idf(t) * tf) / (K1 + tf);
+  /** Normalized paragraphs of recently returned files (small LRU: only top results are parsed). */
+  const paragraphCache = new Map<string, { text: string; terms: Set<string> }[]>();
+  function paragraphsOf(path: string): { text: string; terms: Set<string> }[] | null {
+    const cached = paragraphCache.get(path);
+    if (cached) {
+      paragraphCache.delete(path);
+      paragraphCache.set(path, cached);
+      return cached;
     }
-    return s;
+    const parsed = options.paragraphs?.(path);
+    if (!parsed) return null;
+    // Same term derivation as the bundle projection: raw tokens per heading / paragraph, then the pipeline.
+    const termsOf = (raw: string): string[] => normalize(normalizeTextRaw(raw).terms.join(" "));
+    const value = parsed
+      .filter((p) => p.text.trim() !== "")
+      .map((p) => ({ text: p.text, terms: new Set([...p.headings.flatMap(termsOf), ...termsOf(p.plain)]) }));
+    paragraphCache.set(path, value);
+    if (paragraphCache.size > 64) paragraphCache.delete(paragraphCache.keys().next().value!);
+    return value;
   }
 
-  function passages(f: FileStats, queryTerms: readonly string[]): RankedPassage[] {
+  /** Best paragraphs of a file, best first. */
+  function passages(d: number, queryTerms: readonly string[]): RankedPassage[] {
+    const weights = queryTerms.map((t) => [t, idf(t)] as const);
+    const units =
+      paragraphsOf(paths[d]!) ??
+      rowsOf[d]!
+        .filter((row) => typeof row.text === "string" && row.text !== "")
+        .map((row) => ({ text: row.text, terms: new Set([...terms(row.headingTerms), ...terms(row.paragraphTerms)]) }));
     const scored: [string, number][] = [];
     const seen = new Set<string>();
-    for (const row of f.rows) {
-      if (typeof row.text !== "string" || row.text === "" || seen.has(row.text)) continue;
-      seen.add(row.text);
-      const rowTerms = new Set([...terms(row.headingTerms), ...terms(row.paragraphTerms)]);
+    for (const unit of units) {
+      if (seen.has(unit.text)) continue;
+      seen.add(unit.text);
       let s = 0;
-      for (const t of queryTerms) if (rowTerms.has(t)) s += idf(t);
-      if (s > 0) scored.push([row.text, s]);
+      for (const [t, w] of weights) if (unit.terms.has(t)) s += w;
+      if (s > 0) scored.push([unit.text, s]);
     }
     scored.sort((a, b) => b[1] - a[1]);
-    return scored.slice(0, passagesPerFile).map(([text]) => ({ text: cap(text), line: lineOf(f.path, text) }));
+    return scored.slice(0, passagesPerFile).map(([text]) => ({ text: cap(text), line: lineOf(paths[d]!, text) }));
   }
 
+  interface Scored {
+    d: number;
+    s: number;
+  }
   interface Lexical {
-    readonly scored: { f: FileStats; s: number }[];
+    readonly scored: Scored[];
     readonly queryTerms: string[];
     readonly corrected: Record<string, string>;
   }
+  const byScore = (a: Scored, b: Scored): number => b.s - a.s || (paths[a.d]! < paths[b.d]! ? -1 : 1);
 
   function lexical(query: string): Lexical {
     const trimmed = query.trim();
@@ -337,7 +472,7 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
     const topical = queryTerms.filter((t) => !filler.has(t));
     if (topical.length > 0) queryTerms = topical;
 
-    const candidates = new Set<FileStats>();
+    const candidates = new Set<number>();
     for (const t of [...queryTerms]) {
       for (const field of CANDIDATE_LAYERS) {
         let result;
@@ -347,8 +482,8 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
           continue;
         }
         for (const row of result.results) {
-          const f = files.get(row.path);
-          if (f) candidates.add(f);
+          const d = docIndex.get(row.path);
+          if (d !== undefined) candidates.add(d);
         }
         for (const [from, to] of Object.entries(result.correctedKeywords)) {
           if (!queryTerms.includes(to)) queryTerms.push(to);
@@ -356,28 +491,32 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
         }
       }
     }
-    const scored = [...candidates]
-      .map((f) => ({ f, s: score(f, queryTerms) }))
-      .filter((x) => x.s > 0)
-      .sort((a, b) => b.s - a.s || (a.f.path < b.f.path ? -1 : 1));
-    if (exactByPath.size > 0 && scored.length > 1) {
+    const docs = [...candidates];
+    scoreInto(lex, docs, queryTerms);
+    const scored: Scored[] = [];
+    for (const d of docs) {
+      if (totals[d]! > 0) scored.push({ d, s: totals[d]! });
+      totals[d] = 0;
+    }
+    scored.sort(byScore);
+    if (exactEnabled && exact.vocab.size > 0 && scored.length > 1) {
       let qx = [...new Set(split(trimmed).map(exactToken).filter((t): t is string => t !== null))];
       const topicalX = qx.filter((t) => !exactFiller.has(t));
       if (topicalX.length > 0) qx = topicalX;
-      qx = qx.filter((t) => exactDf.has(t));
+      qx = qx.filter((t) => exact.vocab.has(t));
       if (qx.length > 0) {
         const pool = scored.slice(0, EXACT_POOL);
         const maxS = pool[0]!.s;
-        const ex = pool.map((x) => {
-          const st = exactByPath.get(x.f.path);
-          return st ? exactScore(st, qx) : 0;
-        });
+        const poolDocs = pool.map((x) => x.d).filter((d) => hasExact[d] === 1);
+        scoreInto(exact, poolDocs, qx);
+        const ex = pool.map((x) => totals[x.d]!);
+        for (const d of poolDocs) totals[d] = 0;
         const maxE = Math.max(...ex);
         if (maxE > 0 && maxS > 0) {
           pool.forEach((x, i) => {
             x.s = maxS * ((1 - EXACT_WEIGHT) * (x.s / maxS) + EXACT_WEIGHT * (ex[i]! / maxE));
           });
-          pool.sort((a, b) => b.s - a.s || (a.f.path < b.f.path ? -1 : 1));
+          pool.sort(byScore);
           scored.splice(0, pool.length, ...pool);
         }
       }
@@ -386,15 +525,15 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
   }
 
   const round = (s: number): number => Math.round(s * 1000) / 1000;
+  const toFiles = (list: readonly Scored[], limit: number, queryTerms: readonly string[]): RankedFile[] =>
+    list.slice(0, limit).map(({ d, s }) => ({ path: paths[d]!, score: round(s), passages: passages(d, queryTerms) }));
 
   return {
     rank(query, limit = 10) {
       const startedAt = performance.now();
       const { scored, queryTerms, corrected } = lexical(query);
       return {
-        files: scored
-          .slice(0, limit)
-          .map(({ f, s }) => ({ path: f.path, score: round(s), passages: passages(f, queryTerms) })),
+        files: toFiles(scored, limit, queryTerms),
         terms: queryTerms,
         correctedKeywords: corrected,
         latencyMs: Math.round((performance.now() - startedAt) * 100) / 100,
@@ -407,19 +546,15 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
       let ordered = pool;
       if (pool.length > 0) {
         const fused = await rescore(
-          pool.map(({ f, s }) => ({ path: f.path, score: s })),
+          pool.map(({ d, s }) => ({ path: paths[d]!, score: s })),
           { correctedQuery: applyCorrections(query.trim(), corrected) },
         );
         if (fused) {
-          ordered = pool
-            .map(({ f }) => ({ f, s: fused.get(f.path) ?? 0 }))
-            .sort((a, b) => b.s - a.s || (a.f.path < b.f.path ? -1 : 1));
+          ordered = pool.map(({ d }) => ({ d, s: fused.get(paths[d]!) ?? 0 })).sort(byScore);
         }
       }
       return {
-        files: ordered
-          .slice(0, limit)
-          .map(({ f, s }) => ({ path: f.path, score: round(s), passages: passages(f, queryTerms) })),
+        files: toFiles(ordered, limit, queryTerms),
         terms: queryTerms,
         correctedKeywords: corrected,
         latencyMs: Math.round((performance.now() - startedAt) * 100) / 100,

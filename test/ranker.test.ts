@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildGraph } from "../src/graph/builder.js";
+import { buildGraph, documentParagraphs } from "../src/graph/builder.js";
 import { bundleFromGraph } from "../src/graph/project.js";
 import { DEFAULT_STOPWORDS } from "../src/pipeline/stopwords.js";
 import { DEFAULT_SYNONYM_GROUPS } from "../src/pipeline/synonyms.js";
@@ -48,6 +48,22 @@ describe("createFileRanker", () => {
     const bundle = bundleFromGraph(graph, { meta: META }) as SiteSearchBundleV2;
     const r = createFileRanker(bundle, { documents: docs }).rank("finalizers terminating");
     expect(r.files[0].path).toBe("finalizers.md");
+  });
+});
+
+describe("createFileRanker over a section-depth graph", () => {
+  it("returns paragraph-sized passages through the paragraphs provider", () => {
+    const docs = [
+      ...DOCS,
+      { path: "nodes.md", content: "# Nodes\n\nA node is a worker machine.\n\nThe kubelet reports node heartbeats.\n" },
+    ];
+    const graph = buildGraph(docs, { baseUrl: "/docs/", graphDepth: "section" });
+    const bundle = bundleFromGraph(graph, { meta: META }) as SiteSearchBundleV2;
+    const byPath = new Map(docs.map((d) => [d.path, d]));
+    const rk = createFileRanker(bundle, { documents: docs, paragraphs: (p) => documentParagraphs(byPath.get(p)!) });
+    const file = rk.rank("kubelet heartbeats").files[0];
+    expect(file.path).toBe("nodes.md");
+    expect(file.passages[0]).toEqual({ text: "The kubelet reports node heartbeats.", line: 5 });
   });
 });
 

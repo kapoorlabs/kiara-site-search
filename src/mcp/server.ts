@@ -21,7 +21,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { buildGraph, GRAPH_GENERATOR, type GraphDepth } from "../graph/builder.js";
+import { buildGraph, documentParagraphs, GRAPH_GENERATOR, type GraphDepth } from "../graph/builder.js";
 import { bundleFromGraph } from "../graph/project.js";
 import { loadKnowledgeSource } from "../okf/source.js";
 import { writeOkfBundle } from "../okf/writer.js";
@@ -48,7 +48,10 @@ export interface KiaraMcpOptions {
   readonly synonymsFile?: string | null;
   /** Project raw tokens: skip stop-word removal, stemming and synonyms. */
   readonly normalize?: boolean;
-  /** Deepest graph node: paragraph | section (default "paragraph"). */
+  /**
+   * Deepest graph node: section | paragraph (default "section"). File ranking is the same either way;
+   * section depth uses about half the memory, and passages are still cut per paragraph.
+   */
   readonly graphDepth?: GraphDepth;
   /** Prefix for page URLs, e.g. "/docs/" (docs mode). */
   readonly baseUrl?: string;
@@ -140,17 +143,24 @@ async function buildIndex(options: KiaraMcpOptions): Promise<KiaraIndex> {
     : source.documents;
   // Graphs are pipeline-free: terms hold raw tokens; the normalization
   // pipeline applies at projection, driven by the meta below.
+  const graphDepth = options.graphDepth ?? "section";
   const graph = buildGraph(capped, {
     baseUrl: options.baseUrl ?? "",
     rootLabel: source.label,
     fields,
-    graphDepth: options.graphDepth ?? "paragraph",
+    graphDepth,
     generator: GRAPH_GENERATOR,
   });
 
   const bundle = bundleFromGraph(graph, { fields, meta: buildPipelineMetaFrom(options) });
   const semanticPending = buildSemantic(options, capped, source.root ?? resolve(cwd, options.target), log);
-  const ranker = createFileRanker(bundle, { documents: capped });
+  const byPath = new Map(capped.map((doc) => [doc.path, doc]));
+  const ranker = createFileRanker(bundle, {
+    documents: capped,
+    ...(graphDepth === "section"
+      ? { paragraphs: (path: string) => { const doc = byPath.get(path); return doc ? documentParagraphs(doc) : null; } }
+      : {}),
+  });
   const semantic = await semanticPending;
   return {
     graph,

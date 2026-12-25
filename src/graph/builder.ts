@@ -134,6 +134,29 @@ export function buildGraph(
   return builder.build(options.generator ?? GRAPH_GENERATOR, options.created);
 }
 
+/** A paragraph of a document in reading order, with its heading lineage. */
+export interface DocumentParagraph {
+  /** Display text (code included). */
+  readonly text: string;
+  /** Term source (fenced code excluded), as indexed. */
+  readonly plain: string;
+  readonly headings: readonly string[];
+}
+
+/** Paragraph blocks of one document, parsed exactly as `buildGraph` parses them. */
+export function documentParagraphs(document: IndexDocument): DocumentParagraph[] {
+  const isHtml = HTML_EXTENSIONS.has(extname(document.path).toLowerCase());
+  const parsed = isHtml ? parseHtmlDocument(document) : parseMarkdownDocument(document, []);
+  const out: DocumentParagraph[] = parsed.preamble.map((block) => ({ text: block.text, plain: block.plain, headings: [] }));
+  const walk = (node: HeadingTreeNode, lineage: readonly string[]): void => {
+    const headings = [...lineage, node.text];
+    for (const block of node.blocks) out.push({ text: block.text, plain: block.plain, headings });
+    for (const child of node.children) walk(child, headings);
+  };
+  for (const heading of parsed.headings) walk(heading, []);
+  return out;
+}
+
 /** Add a leaf section carrying its whole span (depth-capped graphs). */
 function addSectionLeaf(
   builder: GraphBuilder,
