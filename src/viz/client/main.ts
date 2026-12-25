@@ -1,7 +1,8 @@
 import { createGraph } from "./graph.js";
+import { DEMO_MAP_PREFIX, parseDemoMap, type DemoMapSnapshot } from "./demo-map.js";
 import { buildModel, daysBefore, filterFacets, visibleIds } from "./model.js";
 import { createReader } from "./reader.js";
-import { createSearch, type SearchOutcome } from "./search.js";
+import { createSearch, queryTerms, type SearchOutcome } from "./search.js";
 import { createSidebar } from "./sidebar.js";
 import { currentTheme, setTheme } from "./theme.js";
 import type { ClientData } from "./types.js";
@@ -16,11 +17,43 @@ const SIDEBAR_KEY = "kiara-viz-sidebar";
 const SPACING_KEY = "kiara-viz-spacing";
 
 function start(): void {
-  const data = JSON.parse(document.getElementById("kiara-data")!.textContent!) as ClientData;
+  const snapshotId = new URLSearchParams(location.search).get("results");
+  let snapshot: DemoMapSnapshot | null = null;
+  if (snapshotId !== null) {
+    try {
+      if (!/^[\da-f-]{36}$/i.test(snapshotId)) throw new Error("Invalid search map identifier.");
+      const saved = sessionStorage.getItem(DEMO_MAP_PREFIX + snapshotId);
+      if (!saved) throw new Error("Search map not found.");
+      snapshot = parseDemoMap(saved);
+    } catch (error) {
+      console.error("Could not load the search map:", error);
+      const message = document.createElement("p");
+      message.textContent = "This search map is unavailable or expired. Return to the demo and open the viewer again.";
+      const link = document.createElement("a");
+      link.href = "../";
+      link.textContent = "Return to the demo";
+      document.body.replaceChildren(message, link);
+      return;
+    }
+  }
+  const data: ClientData = snapshot ? {
+    title: "Kubernetes search results",
+    nodes: snapshot.nodes.map((node) => ({
+      id: node.id, title: node.title, group: node.group, format: "markdown", meta: {},
+      html: node.html,
+      base: `https://kubernetes.io/docs/${node.id.replace(/\.md$/, "").replace(/(^|\/)_index$/, "")}/`,
+    })),
+    edges: snapshot.edges.map((edge) => ({ ...edge, labels: ["links to"] })),
+    search: snapshot.search,
+  } : JSON.parse(document.getElementById("kiara-data")!.textContent!) as ClientData;
   const model = buildModel(data);
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const app = document.getElementById("app")!;
   const input = document.querySelector<HTMLInputElement>("#q")!;
+  if (snapshot) {
+    document.title = data.title;
+    document.querySelector(".brand")!.textContent = data.title;
+  }
   const stats = document.getElementById("stats")!;
   const graphView = document.getElementById("graph-view")!;
   const readerView = document.getElementById("reader")!;
@@ -533,6 +566,22 @@ function start(): void {
   });
 
   updateStats();
+  if (snapshot) {
+    input.value = snapshot.query;
+    outcome = {
+      query: snapshot.query,
+      hits: snapshot.matches.map((id) => ({
+        id, title: model.byId.get(id)!.title, section: "", snippet: id,
+      })),
+      terms: queryTerms(snapshot.query, {}),
+      corrected: {},
+    };
+    searchMatches = new Set(snapshot.matches);
+    app.classList.add("searching");
+    sidebar.showTab("search");
+    sidebar.showResults(outcome);
+    graph.setFilter(null, searchMatches);
+  }
   const deep = /^#doc=([^&]+)(?:&at=(.+))?$/.exec(location.hash);
   if (deep) {
     const id = decodeURIComponent(deep[1]!);

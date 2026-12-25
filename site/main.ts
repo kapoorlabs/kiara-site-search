@@ -1,6 +1,8 @@
 import type { SearchReply, GrepHit, KiaraHit, ResultMap } from "./worker.ts";
 import { createGraph, type GraphView } from "../src/viz/client/graph.js";
 import { buildModel } from "../src/viz/client/model.js";
+import { DEMO_MAP_PREFIX, type DemoMapSnapshot } from "../src/viz/client/demo-map.js";
+import { marked } from "marked";
 
 interface Query { id: string; question: string; keywords: string; relevant: Record<string, number> }
 interface Corpus { commit: string; files: number; bytes: number; docs: { path: string; content: string }[]; queries: Query[] }
@@ -125,6 +127,7 @@ $("#ask").addEventListener("submit", (e) => { e.preventDefault(); search(input.v
 
 function search(text: string) {
   if (!ready || !text.trim()) return;
+  $<HTMLButtonElement>("#map-fullscreen").disabled = true;
   for (const c of document.querySelectorAll<HTMLButtonElement>(".chip")) c.setAttribute("aria-pressed", String(c.dataset.q === text));
   const url = new URL(location.href);
   url.searchParams.set("q", text);
@@ -304,70 +307,54 @@ const SVG_MAP = `<svg class="rmap" role="group" aria-label="Kiara's results and 
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const groupColour = new Map<string, number>();
 let mapView: GraphView | null = null;
-const mapFrame = $("#map-frame");
-const fullscreenButton = $<HTMLButtonElement>("#map-fullscreen");
-const fullscreenStatus = $("#map-fullscreen-status");
+let currentMap: SearchReply | null = null;
 
-function syncMapFullscreen() {
-  const expanded = document.fullscreenElement === mapFrame || mapFrame.classList.contains("map-expanded");
-  fullscreenButton.textContent = expanded ? "Exit full screen" : "Full screen";
-  requestAnimationFrame(() => mapView?.fit(false));
-}
-function setExpandedMap(expanded: boolean) {
-  mapFrame.classList.toggle("map-expanded", expanded);
-  document.body.classList.toggle("map-expanded", expanded);
-  if (expanded) {
-    mapFrame.setAttribute("role", "dialog");
-    mapFrame.setAttribute("aria-modal", "true");
-    mapFrame.setAttribute("aria-label", "Search results map");
-  } else {
-    mapFrame.removeAttribute("role");
-    mapFrame.removeAttribute("aria-modal");
-    mapFrame.removeAttribute("aria-label");
-  }
-  if (!expanded) fullscreenStatus.textContent = "";
-  syncMapFullscreen();
-}
-
-fullscreenButton.addEventListener("click", async () => {
-  fullscreenStatus.textContent = "";
-  if (mapFrame.classList.contains("map-expanded")) {
-    setExpandedMap(false);
-    return;
-  }
-  if (!document.fullscreenEnabled || !mapFrame.requestFullscreen) {
-    fullscreenStatus.textContent = "Browser full screen is unavailable; showing an expanded view.";
-    setExpandedMap(true);
-    return;
-  }
-  try {
-    if (document.fullscreenElement === mapFrame) await document.exitFullscreen();
-    else await mapFrame.requestFullscreen();
-  } catch (error) {
-    console.warn("Could not change browser full screen:", error);
-    if (document.fullscreenElement === mapFrame) {
-      fullscreenStatus.textContent = "Could not exit full screen. Try the Escape key.";
-    } else {
-      fullscreenStatus.textContent = "Browser full screen is unavailable; showing an expanded view.";
-      setExpandedMap(true);
+$<HTMLButtonElement>("#map-fullscreen").addEventListener("click", () => {
+  if (!currentMap || !corpus) return;
+  const message = $("#map-fullscreen-status");
+  message.textContent = "";
+  const contents = new Map(corpus.docs.map((doc) => [doc.path, doc.content]));
+  const nodes: DemoMapSnapshot["nodes"] = [];
+  for (const node of currentMap.map.nodes) {
+    const content = contents.get(node.id);
+    if (content === undefined) {
+      message.textContent = "Could not open the viewer: a mapped document is missing.";
+      return;
     }
+    nodes.push({
+      ...node,
+      html: marked.parse(content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""), { async: false }),
+    });
   }
-});
-document.addEventListener("fullscreenchange", syncMapFullscreen);
-document.addEventListener("keydown", (event) => {
-  if (!mapFrame.classList.contains("map-expanded")) return;
-  if (event.key === "Escape") {
-    setExpandedMap(false);
-    fullscreenButton.focus();
-  } else if (event.key === "Tab") {
-    const controls = [...mapFrame.querySelectorAll<HTMLElement>('[tabindex="0"], button:not(:disabled)')];
-    const first = controls[0], last = controls[controls.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last?.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first?.focus();
+  const snapshot: DemoMapSnapshot = {
+    version: 1,
+    createdAt: Date.now(),
+    query: currentMap.query,
+    matches: currentMap.kiara.hits.map((hit) => hit.path),
+    search: currentMap.map.search,
+    nodes,
+    edges: currentMap.map.edges,
+  };
+  let key = "";
+  let stored = false;
+  try {
+    const id = crypto.randomUUID();
+    key = DEMO_MAP_PREFIX + id;
+    sessionStorage.setItem(key, JSON.stringify(snapshot));
+    stored = true;
+    const url = new URL(`${BASE}viz/k8s-concepts.html`, location.href);
+    url.searchParams.set("theme", "light");
+    url.searchParams.set("results", id);
+    // The new tab receives a copy of sessionStorage at creation; then sever its opener.
+    const viewer = window.open(url.href, "_blank");
+    if (!viewer) throw new Error("The browser blocked the viewer window.");
+    viewer.opener = null;
+  } catch (error) {
+    console.error("Could not open the search map:", error);
+    message.textContent = "Could not open the viewer. Check browser storage and pop-up permissions, then try again.";
+  } finally {
+    if (stored) {
+      try { sessionStorage.removeItem(key); } catch (error) { console.warn("Could not clear the temporary search map:", error); }
     }
   }
 });
@@ -377,7 +364,10 @@ const k8sUrl = (path: string) =>
 
 function renderMap(r: SearchReply) {
   mapView?.pause();
-  const frame = mapFrame;
+  currentMap = r;
+  $<HTMLButtonElement>("#map-fullscreen").disabled = r.kiara.hits.length === 0;
+  $("#map-fullscreen-status").textContent = "";
+  const frame = $("#map-frame");
   frame.querySelector("svg")?.remove();
   const ranked = new Map(r.kiara.hits.map((h, i) => [h.path, i + 1]));
   $("#map-empty").hidden = ranked.size > 0;

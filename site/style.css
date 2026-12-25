@@ -224,12 +224,6 @@ tr.kiara td span.best { background: linear-gradient(var(--hl), var(--hl)) no-rep
   --g0: #a8461f; --g1: #3d6b4f; --g2: #8a5a9e; --g3: #2f6f8f;
   --g4: #b07a1e; --g5: #9c4a5e; --g6: #5f7a3a; --g7: #7a5a44;
 }
-.map-frame:fullscreen { width: 100%; height: 100%; border: 0; border-radius: 0; }
-.map-frame.map-expanded {
-  position: fixed; inset: 0; z-index: 1000; width: 100%; height: 100vh; height: 100dvh;
-  border: 0; border-radius: 0;
-}
-body.map-expanded { overflow: hidden; }
 .map-fullscreen {
   position: absolute; top: 12px; right: 12px; min-height: 44px; padding: 8px 14px;
   border: 1px solid var(--edge); border-radius: 8px; background: var(--card); color: var(--ink);
