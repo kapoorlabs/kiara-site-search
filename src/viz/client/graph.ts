@@ -36,6 +36,8 @@ interface SimLink extends SimulationLinkDatum<SimNode> {
 
 export interface GraphOptions {
   readonly reduceMotion: boolean;
+  /** Layout spread: 1 = default, larger = more space between files. */
+  readonly spacing?: number;
   readonly onOpen: (id: string, from: Element) => void;
 }
 
@@ -48,6 +50,8 @@ export interface GraphView {
   /** Mark the file open in the reader. */
   setCurrent(id: string | null): void;
   fit(animate?: boolean): void;
+  /** Change the layout spread (see GraphOptions.spacing); releases pinned files and re-settles. */
+  setSpacing(value: number): void;
   /** Called when the graph becomes visible again (after the reader closes). */
   resume(): void;
   /** Stop the simulation while the graph is hidden. */
@@ -121,15 +125,27 @@ export function createGraph(svg: SVGSVGElement, model: Model, options: GraphOpti
   // ---- physics ------------------------------------------------------------
   let visibleNodes = simNodes;
   let visibleLinks = simLinks;
+  let spacing = Math.max(0.5, Math.min(3, options.spacing ?? 1));
   const linkForce = forceLink<SimNode, SimLink>(visibleLinks)
-    .distance((link) => 95 + link.source.r + link.target.r)
     .strength((link) => 0.7 / Math.min(degreeOf(link.source.doc), degreeOf(link.target.doc)) ** 0.5);
+  const chargeForce = forceManyBody<SimNode>().theta(0.9);
+  const collideForce = forceCollide<SimNode>().strength(0.8);
+  const xForce = forceX<SimNode>(0);
+  const yForce = forceY<SimNode>(0);
+  function applySpacing(): void {
+    linkForce.distance((link) => (95 + link.source.r + link.target.r) * spacing);
+    chargeForce.strength(-420 * spacing).distanceMax(640 * spacing);
+    collideForce.radius((node) => node.r + 24 * spacing);
+    xForce.strength(0.045 / spacing);
+    yForce.strength(0.045 / spacing);
+  }
+  applySpacing();
   const simulation: Simulation<SimNode, SimLink> = forceSimulation<SimNode>(visibleNodes)
     .force("link", linkForce)
-    .force("charge", forceManyBody<SimNode>().strength(-420).distanceMax(640).theta(0.9))
-    .force("collide", forceCollide<SimNode>((node) => node.r + 24).strength(0.8))
-    .force("x", forceX<SimNode>(0).strength(0.045))
-    .force("y", forceY<SimNode>(0).strength(0.045))
+    .force("charge", chargeForce)
+    .force("collide", collideForce)
+    .force("x", xForce)
+    .force("y", yForce)
     .velocityDecay(0.32)
     .alphaDecay(0.028)
     .stop();
@@ -237,7 +253,7 @@ export function createGraph(svg: SVGSVGElement, model: Model, options: GraphOpti
     }
   }
 
-  // ---- drag: neighbours follow while the simulation stays warm -------------
+  // ---- drag: only the dragged file moves; it stays where it is dropped -------
   let dragging = false;
   select(nodeLayer)
     .selectAll<SVGGElement, SimNode>("g.node")
@@ -245,25 +261,32 @@ export function createGraph(svg: SVGSVGElement, model: Model, options: GraphOpti
     .call(
       drag<SVGGElement, SimNode>()
         .clickDistance(4)
-        .on("start", (event, node) => {
-          if (!event.active) simulation.alphaTarget(0.25).restart();
+        .on("start", (_event, node) => {
+          simulation.stop();
           node.fx = node.x;
           node.fy = node.y;
           dragging = true;
           svg.classList.add("dragging");
         })
         .on("drag", (event, node) => {
-          node.fx = event.x;
-          node.fy = event.y;
+          node.x = node.fx = event.x;
+          node.y = node.fy = event.y;
+          node.el.classList.add("pinned");
+          draw();
         })
-        .on("end", (event, node) => {
-          if (!event.active) simulation.alphaTarget(0);
-          node.fx = null;
-          node.fy = null;
+        .on("end", () => {
           dragging = false;
           svg.classList.remove("dragging");
         }),
     );
+
+  function releasePins(): void {
+    for (const node of simNodes) {
+      node.fx = null;
+      node.fy = null;
+      node.el.classList.remove("pinned");
+    }
+  }
 
   // ---- hover / focus highlighting ----------------------------------------
   let current: string | null = null;
@@ -308,6 +331,7 @@ export function createGraph(svg: SVGSVGElement, model: Model, options: GraphOpti
   // ---- filtering ------------------------------------------------------------
   let fitTimer = 0;
   function setFilter(visible: ReadonlySet<string> | null, matches: ReadonlySet<string> | null): void {
+    releasePins();
     svg.classList.toggle("filtered", visible !== null);
     for (const node of simNodes) {
       const id = node.doc.id;
@@ -343,6 +367,19 @@ export function createGraph(svg: SVGSVGElement, model: Model, options: GraphOpti
     spotlight(null);
   }
 
+  function setSpacing(value: number): void {
+    const next = Math.max(0.5, Math.min(3, value));
+    if (next === spacing) return;
+    spacing = next;
+    applySpacing();
+    releasePins();
+    settle(0.6);
+    draw();
+    window.clearTimeout(fitTimer);
+    fit(true);
+    if (!options.reduceMotion) fitTimer = window.setTimeout(() => fit(true), 800);
+  }
+
   // ---- start ----------------------------------------------------------------
   simulation.alpha(1);
   for (let i = 0; i < (options.reduceMotion ? 400 : 140); i++) simulation.tick();
@@ -356,6 +393,7 @@ export function createGraph(svg: SVGSVGElement, model: Model, options: GraphOpti
   return {
     setFilter,
     setCurrent,
+    setSpacing,
     fit,
     resume() {
       if (!options.reduceMotion && simulation.alpha() > simulation.alphaMin()) simulation.restart();

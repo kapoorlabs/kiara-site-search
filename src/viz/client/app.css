@@ -664,6 +664,42 @@ main {
   align-items: center;
   gap: 6px;
 }
+.spacing {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 6px;
+  font-size: 11px;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  backdrop-filter: blur(6px);
+}
+.spacing input {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 22px;
+  height: 180px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: ns-resize;
+}
+.spacing-end {
+  writing-mode: vertical-lr;
+  transform: rotate(180deg);
+  letter-spacing: 0.04em;
+  user-select: none;
+}
+.node.pinned .dot {
+  stroke: var(--text);
+  stroke-width: 1.5px;
+}
 .hint {
   position: absolute;
   right: 14px;
@@ -756,6 +792,9 @@ main {
   .hint,
   .searchbox kbd {
     display: none;
+  }
+  .spacing input {
+    height: 120px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

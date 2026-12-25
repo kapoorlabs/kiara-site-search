@@ -62,7 +62,12 @@ export const VIEWER_TEMPLATE = `<!doctype html>
       </svg>
       <div id="graph-empty" hidden><div><strong>No matching files</strong>Try fewer or different words.</div></div>
       <ul class="legend" id="legend" aria-label="Folders"></ul>
-      <p class="hint">Scroll to zoom · drag to pan · click a file to read</p>
+      <div class="spacing" id="spacing-control">
+        <span class="spacing-end" aria-hidden="true">Spread</span>
+        <input id="spacing" type="range" min="0.5" max="3" step="0.1" value="1" aria-label="Space between files" aria-orientation="vertical" title="Space between files">
+        <span class="spacing-end" aria-hidden="true">Dense</span>
+      </div>
+      <p class="hint">Scroll to zoom · drag a file to move it · click to read</p>
     </section>
     <section id="reader" aria-label="Reader" hidden>
       <div class="reader-bar">

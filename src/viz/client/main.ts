@@ -13,6 +13,7 @@ interface HistoryState {
 }
 
 const SIDEBAR_KEY = "kiara-viz-sidebar";
+const SPACING_KEY = "kiara-viz-spacing";
 
 function start(): void {
   const data = JSON.parse(document.getElementById("kiara-data")!.textContent!) as ClientData;
@@ -74,9 +75,30 @@ function start(): void {
   let depth = 0;
   let closing = false;
 
+  const spacingInput = document.querySelector<HTMLInputElement>("#spacing")!;
+  let storedSpacing = NaN;
+  try {
+    storedSpacing = Number.parseFloat(localStorage.getItem(SPACING_KEY) ?? "");
+  } catch {
+    // ignore
+  }
+  if (storedSpacing >= 0.5 && storedSpacing <= 3) spacingInput.value = String(storedSpacing);
+
   const graph = createGraph(document.querySelector<SVGSVGElement>("#graph")!, model, {
     reduceMotion,
+    spacing: Number(spacingInput.value),
     onOpen: (id, from) => openDoc(id, undefined, from),
+  });
+
+  let spacingTimer = 0;
+  spacingInput.addEventListener("input", () => {
+    window.clearTimeout(spacingTimer);
+    spacingTimer = window.setTimeout(() => graph.setSpacing(Number(spacingInput.value)), 60);
+    try {
+      localStorage.setItem(SPACING_KEY, spacingInput.value);
+    } catch {
+      // ignore
+    }
   });
 
   const sidebar = createSidebar(document.getElementById("sidebar")!, model, {
