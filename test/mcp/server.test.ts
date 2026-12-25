@@ -87,7 +87,7 @@ describe("kiara mcp server", () => {
     ]);
 
     const search = parsePayload(
-      (await client.callTool({ name: "search", arguments: { query: "payments" } })) as CallToolResult,
+      (await client.callTool({ name: "search", arguments: { query: "payments", content: "full" } })) as CallToolResult,
     );
     expect(search.query).toBe("payments");
     expect(search.results.length).toBeGreaterThan(0);
@@ -101,6 +101,19 @@ describe("kiara mcp server", () => {
     expect(existsSync(join(root!, "knowledge"))).toBe(false);
   });
 
+  it("search returns small passages with line numbers by default", async () => {
+    const docs = makeDocsRoot();
+    const client = await connectServer(docs);
+
+    const search = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "credit card" } })) as CallToolResult,
+    );
+    expect(search.results[0].fileContent).toBeUndefined();
+    expect(search.results[0].paragraphMatch.length).toBeGreaterThan(0);
+    expect(search.results[0].matchLines.length).toBe(search.results[0].paragraphMatch.length);
+    expect(typeof search.results[0].matchLines[0]).toBe("number");
+  });
+
   it("groups matched paragraphs per file with the whole file content", async () => {
     const docs = makeDocsRoot();
     const client = await connectServer(docs);
@@ -108,7 +121,7 @@ describe("kiara mcp server", () => {
     // "failure" normalizes to the fail/failure/failed synonym group →
     // matches "Payments fail when the card is expired."
     const search = parsePayload(
-      (await client.callTool({ name: "search", arguments: { query: "failure", limit: 3 } })) as CallToolResult,
+      (await client.callTool({ name: "search", arguments: { query: "failure", limit: 3, content: "full" } })) as CallToolResult,
     );
     expect(search.results.length).toBeGreaterThan(0);
     const hit = search.results.find((r: any) => r.filename === "payments.md");
@@ -172,7 +185,7 @@ describe("kiara mcp server", () => {
 
     const client = await connectServer(bundleDir);
     const search = parsePayload(
-      (await client.callTool({ name: "search", arguments: { query: "tracking" } })) as CallToolResult,
+      (await client.callTool({ name: "search", arguments: { query: "tracking", content: "full" } })) as CallToolResult,
     );
     expect(search.results[0]?.filename ?? "").toBe("shipping.md");
     expect(search.results[0].type).toBe("Document");
@@ -205,7 +218,7 @@ describe("kiara mcp server", () => {
     const client = await connectServer(docs, { maxFileChars: 120 });
 
     const search = parsePayload(
-      (await client.callTool({ name: "search", arguments: { query: "payments" } })) as CallToolResult,
+      (await client.callTool({ name: "search", arguments: { query: "payments", content: "full" } })) as CallToolResult,
     );
     expect(search.results.length).toBeGreaterThan(0);
     expect(search.results[0].fileContent.length).toBeLessThanOrEqual(120);

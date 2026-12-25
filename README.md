@@ -20,7 +20,7 @@ Typos forgiven · synonyms understood · no server · no API keys · no tracking
 | You want to… | Run | You get |
 | --- | --- | --- |
 | 🔍 **Add search to your docs site** | `kiara-index ./docs` | A search box that finds the right section even when visitors misspell or use different words, with no backend |
-| 🤖 **Let your AI agent search your docs** | `kiara-mcp ./docs` | A search tool for Claude Desktop, VS Code or any MCP client that returns the matching paragraph and the whole file |
+| 🤖 **Let your AI agent search your docs** | `kiara-mcp ./docs` | A search tool for Claude Desktop, VS Code or any MCP client that returns the most relevant files and the exact paragraphs that answer the question |
 | 🕸️ **Explore and read your docs** | `kiara-viz ./docs` | One HTML file with a map of how your docs connect, typo-tolerant full-text search, and a comfortable paper-style reader. Works offline |
 | 📂 **Own your knowledge in an open format** | `kiara-index ./docs --okf` | Your docs as an [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) bundle: plain Markdown that any OKF tool can read, visualize or extend |
 
@@ -149,17 +149,19 @@ clients use the same command):
 
 Restart the client and ask *"how do refunds work?"*. The agent calls
 `search` and gets the best-matching files with **the exact paragraphs that
-matched and the full file**, so it can quote precisely and follow links to
-related docs:
+matched and their line numbers** — a small answer instead of whole files, so
+it can quote precisely and open only what it needs:
 
 ```json
 {
   "filename": "payments.md",
   "title": "Payments Guide",
   "paragraphMatch": ["Pay with a credit card or bank transfer. Payments fail when the card is expired."],
-  "fileContent": "# Payments Guide\n\nPay with a credit card or bank transfer…"
+  "matchLines": [12]
 }
 ```
+
+Pass `"content": "full"` to also get each whole file.
 
 | Tool | What the agent uses it for |
 | --- | --- |

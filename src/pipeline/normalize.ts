@@ -21,6 +21,19 @@ const DEFAULT_STOPWORD_SET: ReadonlySet<string> = new Set(DEFAULT_STOPWORDS);
 const DEFAULT_SYNONYM_MAP: ReadonlyMap<string, string> =
   buildSynonymMap(DEFAULT_SYNONYM_GROUPS);
 
+/** Stemming is pure and the vocabulary is small relative to token count — memoize it. */
+const STEM_CACHE = new Map<string, string>();
+const STEM_CACHE_LIMIT = 500_000;
+function stem(token: string): string {
+  let stemmed = STEM_CACHE.get(token);
+  if (stemmed === undefined) {
+    stemmed = stemEnglishToken(token);
+    if (STEM_CACHE.size >= STEM_CACHE_LIMIT) STEM_CACHE.clear();
+    STEM_CACHE.set(token, stemmed);
+  }
+  return stemmed;
+}
+
 /** Split text on whitespace, punctuation and symbol runs (keeps non-Latin letters intact). */
 function tokenize(raw: string): string[] {
   return raw.toLowerCase().split(/[\p{P}\p{S}\s]+/u).filter(Boolean);
@@ -34,7 +47,7 @@ function normalizeToken(
   if (stopwords.has(token)) return null;
   if (PURE_NUMBER.test(token)) return null;
   if (HAS_DIGIT.test(token)) return token; // mixed alphanumerics: no stemming
-  const stemmed = stemEnglishToken(token);
+  const stemmed = stem(token);
   if (stopwords.has(stemmed)) return null; // inflected stop words
   return synonyms.get(stemmed) ?? stemmed;
 }
@@ -87,7 +100,7 @@ export function normalizeQuery(
   const seen = new Set<string>();
   for (const token of tokenize(raw)) {
     if (PURE_NUMBER.test(token)) continue;
-    const stemmed = HAS_DIGIT.test(token) ? token : stemEnglishToken(token);
+    const stemmed = HAS_DIGIT.test(token) ? token : stem(token);
     if (!seen.has(stemmed)) {
       seen.add(stemmed);
       fallback.push(stemmed);

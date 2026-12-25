@@ -10,10 +10,16 @@ import { createQueryCorrector } from "./pipeline/correct.js";
 import type { SearchRowV2, SiteSearchBundleV2 } from "./types.js";
 
 /** One ranked file with its best matching passages (paragraph text, best first). */
+/** A matched passage: paragraph text (capped) and its 1-based start line in the source file, when known. */
+export interface RankedPassage {
+  readonly text: string;
+  readonly line: number | null;
+}
+
 export interface RankedFile {
   readonly path: string;
   readonly score: number;
-  readonly passages: readonly string[];
+  readonly passages: readonly RankedPassage[];
 }
 
 export interface FileRankResult {
@@ -33,6 +39,8 @@ export interface FileRankerOptions {
   readonly documents?: readonly { readonly path: string; readonly content: string }[];
   /** Max passages returned per file (default 3). */
   readonly passagesPerFile?: number;
+  /** Max characters per passage text (default 700). Longer passages are cut at a word boundary + "…". */
+  readonly passageChars?: number;
 }
 
 type Field = "T" | "H" | "B";
@@ -158,6 +166,29 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
     ),
   );
   const passagesPerFile = options.passagesPerFile ?? 3;
+  const passageChars = options.passageChars ?? 700;
+  const contentByPath = new Map<string, string>();
+  for (const doc of options.documents ?? []) contentByPath.set(doc.path, doc.content);
+
+  function lineOf(path: string, text: string): number | null {
+    const content = contentByPath.get(path);
+    if (!content) return null;
+    // Probe with the first line of the paragraph, shortened; inline markdown may differ, so try shorter probes.
+    const first = text.split("\n")[0].trim();
+    for (const size of [60, 30, 15]) {
+      const probe = first.slice(0, size);
+      if (probe.length < 8) break;
+      const at = content.indexOf(probe);
+      if (at >= 0) return content.slice(0, at).split("\n").length;
+    }
+    return null;
+  }
+
+  function cap(text: string): string {
+    if (text.length <= passageChars) return text;
+    const cut = text.lastIndexOf(" ", passageChars);
+    return text.slice(0, cut > passageChars / 2 ? cut : passageChars) + "…";
+  }
 
   const len = (f: FileStats, k: Field): number => (k === "T" ? f.lenT : k === "H" ? f.lenH : f.lenB);
   function score(f: FileStats, queryTerms: readonly string[]): number {
@@ -173,16 +204,19 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
     return s;
   }
 
-  function passages(f: FileStats, queryTerms: readonly string[]): string[] {
+  function passages(f: FileStats, queryTerms: readonly string[]): RankedPassage[] {
     const scored: [string, number][] = [];
+    const seen = new Set<string>();
     for (const row of f.rows) {
+      if (typeof row.text !== "string" || row.text === "" || seen.has(row.text)) continue;
+      seen.add(row.text);
       const rowTerms = new Set([...terms(row.headingTerms), ...terms(row.paragraphTerms)]);
       let s = 0;
       for (const t of queryTerms) if (rowTerms.has(t)) s += idf(t);
-      if (s > 0 && typeof row.text === "string" && row.text !== "") scored.push([row.text, s]);
+      if (s > 0) scored.push([row.text, s]);
     }
     scored.sort((a, b) => b[1] - a[1]);
-    return scored.slice(0, passagesPerFile).map((x) => x[0]);
+    return scored.slice(0, passagesPerFile).map(([text]) => ({ text: cap(text), line: lineOf(f.path, text) }));
   }
 
   return {

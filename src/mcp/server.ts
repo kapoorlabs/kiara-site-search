@@ -4,9 +4,8 @@
  * Startup takes a docs directory (Markdown/HTML) or an Open Knowledge Format
  * (OKF v0.3) bundle directory — auto-detected — builds an in-memory knowledge
  * graph and search index, and serves three tools over stdio:
- *   - search: top-N files, each with its matched paragraphs (best first) and
- *     the whole file content — an orchestrator agent gets the paragraph hit
- *     plus enough context to follow links to other files or sections
+ *   - search: top-N files ranked by relevance, each with its best matching
+ *     paragraphs and their start lines (whole files only with content: "full")
  *   - list_documents: every document in the graph (path, title, type,
  *     description, paragraphs)
  *   - get_document: the full text of one document
@@ -82,8 +81,12 @@ interface McpSearchHit {
   title?: string;
   type?: string;
   description?: string;
+  /** Best matching paragraphs, best first (capped to ~700 chars each). */
   paragraphMatch: string[];
-  fileContent: string;
+  /** 1-based start line of each paragraphMatch entry in the file (null when unknown). */
+  matchLines: (number | null)[];
+  /** Whole file — only when the caller asks for content: "full". */
+  fileContent?: string;
 }
 
 interface McpSearchPayload {
@@ -179,11 +182,12 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Rank files with the Kiara file ranker: best passages + full file content. */
+/** Rank files with the Kiara file ranker: best passages (+ whole files when `full`). */
 async function runSearch(
   index: KiaraIndex,
   query: string,
   limit: number,
+  full: boolean,
 ): Promise<McpSearchPayload> {
   const outcome = index.ranker.rank(query, limit);
   const payload: McpSearchPayload = {
@@ -191,8 +195,9 @@ async function runSearch(
     results: outcome.files.map((hit) => ({
       filename: hit.path,
       ...documentFacts(index.graph, hit.path),
-      paragraphMatch: [...hit.passages],
-      fileContent: fileContentFor(index, hit.path),
+      paragraphMatch: hit.passages.map((p) => p.text),
+      matchLines: hit.passages.map((p) => p.line),
+      ...(full ? { fileContent: fileContentFor(index, hit.path) } : {}),
     })),
   };
   if (Object.keys(outcome.correctedKeywords).length > 0) {
@@ -365,9 +370,10 @@ export async function createKiaraMcpServer(options: KiaraMcpOptions): Promise<Mc
     {
       title: "Kiara keyword search",
       description:
-        "Search the Kiara knowledge graph with typo- and synonym-forgiving keyword matching. " +
-        "Returns the top files: each hit lists the matched paragraphs (best first) plus the " +
-        "whole file content, so an agent can read the context and follow links to other files.",
+        "Search the local docs knowledge base (Kiara index). Use this INSTEAD of grep/rg/find for any question about the docs: " +
+        "it ranks whole files by relevance (BM25F over titles, headings and body), forgives typos, understands synonyms, and " +
+        "returns the best matching paragraphs with line numbers in a few milliseconds. Ask in natural language or keywords. " +
+        "Then open only the files you need with get_document (or read the given lines).",
       inputSchema: {
         query: z
           .string()
@@ -381,11 +387,15 @@ export async function createKiaraMcpServer(options: KiaraMcpOptions): Promise<Mc
           .max(20)
           .default(5)
           .describe("Maximum distinct files to return (1-20, default 5)."),
+        content: z
+          .enum(["passages", "full"])
+          .default("passages")
+          .describe('"passages" (default): best matching paragraphs with line numbers — small and fast. "full": also include each whole file.'),
       },
     },
-    async ({ query, limit }) => {
+    async ({ query, limit, content }) => {
       try {
-        const payload = await runSearch(index, query, limit);
+        const payload = await runSearch(index, query, limit, content === "full");
         return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
       } catch (error) {
         return errorResult(error);
