@@ -35,6 +35,9 @@ export interface QueryCorrector {
 export function createQueryCorrector(
   vocabulary: ReadonlySet<string>,
   normalize: (raw: string) => readonly string[],
+  /** Optional term weight (e.g. document frequency). When given, the in-vocabulary
+   * variant with the highest weight wins instead of the first one generated. */
+  weight?: (term: string) => number,
 ): QueryCorrector {
   return {
     correct(rawQuery, terms) {
@@ -100,12 +103,21 @@ export function createQueryCorrector(
       }
     }
 
+    let best: string[] | null = null;
+    let bestWeight = -Infinity;
+    const seen = new Set<string>();
     for (const variant of variants) {
+      if (seen.has(variant)) continue;
+      seen.add(variant);
       const outs = normalize(variant);
-      if (outs.length > 0 && outs.every((candidate) => vocabulary.has(candidate))) {
-        return { terms: [...outs], rawToken };
+      if (outs.length === 0 || !outs.every((candidate) => vocabulary.has(candidate))) continue;
+      if (!weight) return { terms: [...outs], rawToken };
+      const w = Math.min(...outs.map(weight));
+      if (w > bestWeight) {
+        best = [...outs];
+        bestWeight = w;
       }
     }
-    return null;
+    return best ? { terms: best, rawToken } : null;
   }
 }

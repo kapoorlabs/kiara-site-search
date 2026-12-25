@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import { buildGraph } from "../src/graph/builder.js";
+import { bundleFromGraph } from "../src/graph/project.js";
+import { DEFAULT_STOPWORDS } from "../src/pipeline/stopwords.js";
+import { DEFAULT_SYNONYM_GROUPS } from "../src/pipeline/synonyms.js";
+import { buildPipelineMeta } from "../src/pipeline/normalize.js";
+import { createQueryCorrector } from "../src/pipeline/correct.js";
+import { createFileRanker } from "../src/ranker.js";
+import type { SiteSearchBundleV2 } from "../src/types.js";
+
+const META = buildPipelineMeta(DEFAULT_STOPWORDS, DEFAULT_SYNONYM_GROUPS);
+const DOCS = [
+  { path: "pods.md", content: "# Pods\n\nA pod is the smallest deployable unit. Pods run containers.\n\n## Pod lifecycle\n\nPods move through phases.\n" },
+  { path: "services.md", content: "# Services\n\nA service exposes pods on the network. Use a service to load balance traffic.\n" },
+  { path: "storage.md", content: "# Volumes\n\nA volume mounts storage into a container. Persistent volumes outlive pods.\n" },
+];
+function ranker() {
+  const graph = buildGraph(DOCS, { baseUrl: "/docs/" });
+  const bundle = bundleFromGraph(graph, { meta: META }) as SiteSearchBundleV2;
+  return createFileRanker(bundle, { documents: DOCS });
+}
+
+describe("createFileRanker", () => {
+  it("ranks the file whose title matches first", () => {
+    const r = ranker().rank("persistent volume storage");
+    expect(r.files[0].path).toBe("storage.md");
+    expect(r.files[0].passages.length).toBeGreaterThan(0);
+  });
+  it("returns at most `limit` files and nothing for an empty query", () => {
+    const rk = ranker();
+    expect(rk.rank("pods", 1).files).toHaveLength(1);
+    expect(rk.rank("   ").files).toHaveLength(0);
+  });
+  it("forgives a one-edit typo", () => {
+    const r = ranker().rank("servics network");
+    expect(r.files[0].path).toBe("services.md");
+  });
+  it("drops question filler words when topical terms remain", () => {
+    const r = ranker().rank("how do I make sure I use a volume");
+    expect(r.files[0].path).toBe("storage.md");
+  });
+});
+
+describe("createQueryCorrector weight", () => {
+  it("prefers the highest-weight in-vocabulary variant", () => {
+    const vocab = new Set(["cat", "car"]);
+    const norm = (w: string) => [w];
+    const first = createQueryCorrector(vocab, norm).correct("cax", ["cax"]).terms;
+    expect(first).toHaveLength(1);
+    const weighted = createQueryCorrector(vocab, norm, (t) => (t === "car" ? 10 : 1)).correct("cax", ["cax"]).terms;
+    expect(weighted).toEqual(["car"]);
+  });
+});

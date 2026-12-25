@@ -23,7 +23,7 @@ export function grepSystem(kind) {
         if (n > 0) rows.push([relative(dir, line.slice(0, i)).split("\\").join("/"), n]);
       }
       rows.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
-      return { ranked: rows.slice(0, Math.max(limit, 10)).map((x) => x[0]), payloadChars: (r.stdout || "").length };
+      return { ranked: rows.slice(0, limit).map((x) => x[0]), payloadChars: (r.stdout || "").length };
     },
     async close() {},
   };

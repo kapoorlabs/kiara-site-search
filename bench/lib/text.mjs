@@ -61,7 +61,9 @@ export function makeTypo(query, rand) {
   let t;
   if (op === 0) t = w.slice(0, pos) + w.slice(pos + 1);
   else if (op === 1) t = w.slice(0, pos) + (ch === w[pos] ? LETTERS[(LETTERS.indexOf(ch) + 1) % 26] : ch) + w.slice(pos + 1);
-  else if (op === 2) t = w.slice(0, pos) + w[pos + 1] + w[pos] + w.slice(pos + 2);
+  else if (op === 2) t = w[pos] === w[pos + 1]
+    ? w.slice(0, pos) + w.slice(pos + 1)
+    : w.slice(0, pos) + w[pos + 1] + w[pos] + w.slice(pos + 2);
   else t = w.slice(0, pos) + ch + w.slice(pos);
   words[best] = t;
   return words.join(" ");

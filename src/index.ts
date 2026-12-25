@@ -4,6 +4,7 @@ export * from "./markdown.js";
 export * from "./html.js";
 export * from "./indexer.js";
 export * from "./searcher.js";
+export * from "./ranker.js";
 export * from "./embedder.js";
 export * from "./pipeline/stopwords.js";
 export * from "./pipeline/synonyms.js";

@@ -31,8 +31,8 @@ import { parseSynonymFile, DEFAULT_SYNONYM_GROUPS } from "../pipeline/synonyms.j
 import type { SynonymGroup } from "../pipeline/synonyms.js";
 import { RAW_MARKER, buildPipelineMeta } from "../pipeline/normalize.js";
 import type { PipelineMeta } from "../pipeline/normalize.js";
-import { createSiteSearch } from "../searcher.js";
-import type { FieldSpec, ScoredSearchRowV2, SiteSearchBundleV2 } from "../types.js";
+import { createFileRanker, type FileRanker } from "../ranker.js";
+import type { FieldSpec, SiteSearchBundleV2 } from "../types.js";
 
 /** Server version reported during the MCP initialize handshake. */
 export const MCP_SERVER_VERSION = "0.7.0";
@@ -68,7 +68,7 @@ export interface KiaraMcpOptions {
 interface KiaraIndex {
   readonly graph: KnowledgeGraph;
   readonly bundle: SiteSearchBundleV2;
-  readonly searcher: ReturnType<typeof createSiteSearch>;
+  readonly ranker: FileRanker;
   /** Root directory of the docs or bundle (raw file reads). */
   readonly docsRoot: string | null;
   /** Char cap applied to file content — both indexed and returned to the LLM. */
@@ -137,7 +137,7 @@ async function buildIndex(options: KiaraMcpOptions): Promise<KiaraIndex> {
   return {
     graph,
     bundle,
-    searcher: createSiteSearch(bundle),
+    ranker: createFileRanker(bundle, { documents: capped }),
     docsRoot: source.root,
     maxFileChars: options.maxFileChars,
     rowPool: options.rowPool,
@@ -179,59 +179,19 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Default row pool per search call: enough rows to group dozens of files. */
-const DEFAULT_ROW_POOL = 200;
-
-/** Files grouped from search rows, in best-first order, before content reads. */
-interface GroupedFileHit {
-  path: string;
-  paragraphs: string[];
-}
-
-/** Group v2 search rows by file, keeping the searcher's best-first order. */
-function groupByFile(rows: readonly ScoredSearchRowV2[]): GroupedFileHit[] {
-  const byFile = new Map<string, GroupedFileHit>();
-  for (const row of rows) {
-    const hit = byFile.get(row.path);
-    if (hit) hit.paragraphs.push(row.text);
-    else byFile.set(row.path, { path: row.path, paragraphs: [row.text] });
-  }
-  return [...byFile.values()];
-}
-
-/** Group search rows by file: matched paragraphs best-first + full file content. */
+/** Rank files with the Kiara file ranker: best passages + full file content. */
 async function runSearch(
   index: KiaraIndex,
   query: string,
   limit: number,
 ): Promise<McpSearchPayload> {
-  const pool = index.rowPool ?? DEFAULT_ROW_POOL;
-  let outcome = await index.searcher.search(query, { limit: pool });
-  if (outcome.error) throw outcome.error;
-
-  // The server only ever projects v2 bundles (bundleFromGraph), so rows are v2.
-  let rows = outcome.results as readonly ScoredSearchRowV2[];
-  let hits = groupByFile(rows);
-
-  // A saturated pool can fill with one huge file's paragraphs and starve the
-  // requested file count — widen the pool once in that pathological case.
-  if (hits.length < limit && rows.length >= pool) {
-    const retry = await index.searcher.search(query, { limit: pool * 4 });
-    if (!retry.error) {
-      const retryRows = retry.results as readonly ScoredSearchRowV2[];
-      if (retryRows.length > rows.length) {
-        rows = retryRows;
-        hits = groupByFile(rows);
-      }
-    }
-  }
-
+  const outcome = index.ranker.rank(query, limit);
   const payload: McpSearchPayload = {
     query,
-    results: hits.slice(0, limit).map((hit) => ({
+    results: outcome.files.map((hit) => ({
       filename: hit.path,
       ...documentFacts(index.graph, hit.path),
-      paragraphMatch: hit.paragraphs,
+      paragraphMatch: [...hit.passages],
       fileContent: fileContentFor(index, hit.path),
     })),
   };

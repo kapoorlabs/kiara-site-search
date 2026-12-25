@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { loadK8s, loadSciFact } from "./lib/datasets.mjs";
 import { ndcgAt, recallAt, mrrAt, percentile, mean, median } from "./lib/metrics.mjs";
 import { grepSystem } from "./systems/grep.mjs";
@@ -7,6 +8,7 @@ import { kiaraSystem } from "./systems/kiara.mjs";
 
 const RESULTS = new URL("./results/", import.meta.url).pathname;
 const LIMIT = 5;
+const RANK_LIMIT = 10;
 
 const onlyIdx = process.argv.indexOf("--only");
 const only = onlyIdx >= 0 ? process.argv[onlyIdx + 1] : null;
@@ -14,6 +16,8 @@ if (only && only !== "k8s" && only !== "scifact") {
   console.error("--only must be k8s or scifact");
   process.exit(1);
 }
+const sysIdx = process.argv.indexOf("--systems");
+const onlySystems = sysIdx >= 0 ? process.argv[sysIdx + 1].split(",") : null;
 
 const loaders = [["k8s", loadK8s], ["scifact", loadSciFact]].filter(([n]) => !only || n === only);
 const isKiara = (name) => name === "kiara" || name === "kiara-stdio";
@@ -22,21 +26,25 @@ const rows = [];
 for (const [, load] of loaders) {
   const ds = load();
   const systems = [grepSystem("grep"), grepSystem("rg"), bm25System(), kiaraSystem("memory"), kiaraSystem("stdio")]
-    .filter((s) => !(ds.name === "scifact" && s.name === "kiara-stdio"));
+    .filter((s) => !(ds.name === "scifact" && s.name === "kiara-stdio"))
+    .filter((s) => !onlySystems || onlySystems.includes(s.name));
   for (const sys of systems) {
     console.error(`[bench] ${ds.name} / ${sys.name}: setup…`);
     const { startupMs } = await sys.setup(ds);
     for (const [variant, queries] of Object.entries(ds.variants)) {
       const per = [];
       for (const q of queries) {
-        await sys.search(q.text, LIMIT); // warm-up (untimed)
+        await sys.search(q.text, RANK_LIMIT); // warm-up (untimed)
         const t0 = performance.now();
-        const r = await sys.search(q.text, LIMIT);
+        const r = await sys.search(q.text, RANK_LIMIT);
         const ms = performance.now() - t0;
-        const rel2InPayload = isKiara(sys.name)
-          ? r.ranked.slice(0, 5).some((p) => q.relevant[p] === 2)
-          : null;
-        per.push({ q, ms, ranked: r.ranked, payloadChars: r.payloadChars, rel2InPayload });
+        // Payload = what an agent receives for a top-5 answer. Kiara: its own limit-5 response.
+        // Baselines: the top-5 files the agent would then have to open.
+        let payloadChars = 0;
+        if (isKiara(sys.name)) payloadChars = (await sys.search(q.text, LIMIT)).payloadChars;
+        else for (const p of r.ranked.slice(0, LIMIT)) { try { payloadChars += statSync(join(ds.docsDir, p)).size; } catch {} }
+        const rel2InPayload = r.ranked.slice(0, LIMIT).some((p) => q.relevant[p] === 2);
+        per.push({ q, ms, ranked: r.ranked, payloadChars, rel2InPayload });
       }
       const row = {
         dataset: ds.name,
@@ -49,7 +57,7 @@ for (const [, load] of loaders) {
         p50ms: percentile(per.map((x) => x.ms), 50),
         p95ms: percentile(per.map((x) => x.ms), 95),
         payloadTokensMedian: Math.round(median(per.map((x) => x.payloadChars)) / 4),
-        rel2Rate: isKiara(sys.name) ? mean(per.map((x) => (x.rel2InPayload ? 1 : 0))) : null,
+        rel2Rate: mean(per.map((x) => (x.rel2InPayload ? 1 : 0))),
         startupMs,
       };
       if (sys.name === "kiara" || sys.name === "bm25") {
