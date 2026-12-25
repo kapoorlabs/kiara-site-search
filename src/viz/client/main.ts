@@ -502,7 +502,7 @@ function start(): void {
       box.checked = false;
       brokenOnly = false;
     });
-    row(`Broken links (${facets.brokenFiles} files)`, box);
+    row(`Broken links (${facets.brokenFiles} file${facets.brokenFiles === 1 ? "" : "s"})`, box);
   }
 
   const clearMore = document.createElement("button");

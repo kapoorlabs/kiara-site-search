@@ -116,6 +116,25 @@ describe.skipIf(!existsSync(CLI))("kiara-viz CLI", () => {
     expect(html).toContain("<title>Mini</title>");
     expect(html).toContain('"labels":["B"]');
   });
+
+  it("dates each file by its last git commit, even through symlinked temp dirs", () => {
+    const dir = tempDir({ "a.md": "# A\n" });
+    const git = (args: string[], date?: string) =>
+      execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+        env: { ...process.env, ...(date ? { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } : {}) },
+      });
+    git(["init", "-q"]);
+    git(["add", "a.md"]);
+    git(["commit", "-qm", "a"], "2020-01-02T12:00:00Z");
+    writeFileSync(join(dir, "b.md"), "# B\n");
+    git(["add", "b.md"]);
+    git(["commit", "-qm", "b"], "2021-03-04T12:00:00Z");
+    const out = join(dir, "graph.html");
+    execFileSync(process.execPath, [CLI, dir, "-o", out], { encoding: "utf8" });
+    const html = readFileSync(out, "utf8");
+    expect(html).toContain('"updated":"2020-01-02"');
+    expect(html).toContain('"updated":"2021-03-04"');
+  });
 });
 
 describe("images and diagrams", () => {

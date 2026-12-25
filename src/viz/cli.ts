@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { loadKnowledgeSource } from "../okf/source.js";
 import { buildVizData, fileImageLoader, renderVizPage } from "./render.js";
@@ -74,7 +74,9 @@ function fileDates(root: string): (path: string) => string | undefined {
   const dates = new Map<string, string>();
   try {
     const quiet = { encoding: "utf8" as const, stdio: ["ignore", "pipe", "ignore"] as ["ignore", "pipe", "ignore"] };
-    const top = execFileSync("git", ["-C", root, "rev-parse", "--show-toplevel"], quiet).trim();
+    // Compare real paths: git reports the resolved top level (e.g. /private/tmp on macOS).
+    const base = realpathSync(root);
+    const top = realpathSync(execFileSync("git", ["-C", root, "rev-parse", "--show-toplevel"], quiet).trim());
     const log = execFileSync("git", ["-C", root, "log", "--format=%x00%cs", "--name-only", "--", "."], {
       ...quiet,
       maxBuffer: 512 * 1024 * 1024,
@@ -84,7 +86,7 @@ function fileDates(root: string): (path: string) => string | undefined {
       if (line.startsWith("\u0000")) {
         date = line.slice(1).trim();
       } else if (line && date) {
-        const rel = relative(root, join(top, line)).split(sep).join("/");
+        const rel = relative(base, join(top, line)).split(sep).join("/");
         if (!rel.startsWith("..") && !dates.has(rel)) dates.set(rel, date);
       }
     }
