@@ -40,6 +40,7 @@
     "typecheck": "tsc --noEmit",
     "build:viewer": "node scripts/build-viewer.mjs",
     "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && npm run build:viewer && tsc -p tsconfig.build.json && node -e \"require('node:fs').cpSync('src/viz/assets','dist/viz/assets',{recursive:true})\"",
+    "bench": "npm run build && node bench/fetch.mjs && node bench/run.mjs",
     "test": "vitest run",
     "prepublishOnly": "npm run typecheck && npm test && npm run build",
     "index:demo": "npm run build && node dist/cli.js demo/docs -o demo/public/search-index.json --okf demo/knowledge --title \"Kiara demo docs\" --base-url /docs/",

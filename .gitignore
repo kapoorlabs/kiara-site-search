@@ -7,3 +7,7 @@ dist/
 node_modules/
 demo/public/docs-graph.html
 src/viz/assets/
+bench/.cache/
+bench/results/
+.lead-dev/*
+!.lead-dev/goals*.md
