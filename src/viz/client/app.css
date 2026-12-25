@@ -685,6 +685,7 @@ main {
 .legend-option input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .legend-item[aria-pressed="false"] { opacity: 0.45; text-decoration: line-through; }
 .legend-reset { color: var(--accent); font-weight: 600; }
+.legend-reset[hidden] { display: none; }
 .legend-option label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .legend-option input { margin: 0; accent-color: var(--accent); }
 .spacing {
