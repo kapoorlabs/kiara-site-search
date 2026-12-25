@@ -1,32 +1,26 @@
-# Goals: kiara-viz graph readability, demo-page graph, CONTRIBUTING
+# Goals — kiara-viz filters
 
-From the user: dragging a node moves every other node; only the dragged node should move (edges stretch),
-so the user can spread a dense graph by hand. Add a vertical density slider at the far right. Suggest and add
-easy filters. Put the visualization on the demo page (Kubernetes public docs). Add CONTRIBUTING.md with
-contribution steps and PR hygiene that keep quality high. Five iterations.
+Repo: ~/Documents/repos/kapoorlabs/kiara-site-search. Push: no (user asks separately).
 
-## Constraints
-- Viewer stays one offline HTML file; no new runtime dependencies.
-- Keep the warm "Soft Paper" look (`src/viz/client/app.css` tokens); dark theme keeps working.
-- Respect `prefers-reduced-motion`; all new controls keyboard-accessible with labels.
-- Public API and CLI flags stay backward compatible.
-- Commit each iteration: yes. Push: no.
+Add the filters the lead suggested, so dense doc maps are easy to narrow down:
+1. Neighbourhood focus (one file plus everything 1 or 2 links away).
+2. Minimum links.
+3. Front-matter field filter (tags, content_type, status… detected automatically).
+4. Recently changed (git dates, else file mtime; hidden when every file has the same date).
+5. Broken links (files whose relative links point at missing files).
+6. Sidebar search results dim when their file is hidden by a filter.
 
-## Check commands
-- `npm run typecheck`
-- `npx vitest run`
-- `npm run build` (also builds the viewer client)
-- `npm run site:build`
+All filters compose with each other and with search. Warm theme, keyboard accessible, works on phones.
 
-## Acceptance checklist
-1. Checks pass (typecheck, all tests, build, site build).
-2. Dragging a node moves only that node; other nodes stay still; edges stretch; the node stays where dropped.
-3. A vertical spacing slider sits at the right edge of the graph; up = more spread, down = denser; the layout
-   re-settles and re-fits; value persists (localStorage); keyboard-operable; labelled.
-4. Hugo/site-style links (`/docs/concepts/x/`, `x/_index.md`, pretty URLs) resolve, so the Kubernetes docs
-   produce edges. Covered by unit tests.
-5. Filters: click a folder in the legend to hide/show it; a "Hide unlinked files" toggle; both compose with search.
-6. The demo page has a section with the kiara-viz graph of the Kubernetes docs (concepts section), built in CI,
-   loaded lazily so the page stays fast.
-7. CONTRIBUTING.md (setup, checks, project map, PR hygiene, review expectations) + PR template; linked from README.
-8. Screenshots reviewed by the lead for each UI change (desktop and mobile), no console errors.
+## Checklist
+1. Checks pass: `npm run typecheck && npx vitest run && npm run build && npm run site:build`.
+2. Data: VizNode carries `broken` (unresolved relative in-root links) and `updated` (ISO date); unit tests.
+3. Pure `visibleIds(model, filters)` in the client model with unit tests covering every filter and their composition.
+4. Focus: shift-click a node or "Map around this file" in the reader focuses it; 1/2-hop choice; a clear way out.
+5. Min links, field filter, changed-within and broken-only controls in a compact "More filters" panel; controls
+   hide when the data has nothing to filter.
+6. Sidebar results for hidden files are dimmed and labelled.
+7. README "Visualize your docs" documents the filters.
+8. Lead reviewed desktop + phone screenshots on the Kubernetes concepts map; no console errors.
+9. (user, added) The reader uses all available horizontal width on wide monitors (no 44rem column), with comfortable
+   side padding; tables/code/images still fit.

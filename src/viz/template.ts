@@ -61,8 +61,8 @@ export const VIEWER_TEMPLATE = `<!doctype html>
         <g id="viewport"><g id="edges"></g><g id="edge-labels"></g><g id="nodes"></g></g>
       </svg>
       <div id="graph-empty" hidden><div><strong>No matching files</strong>Try fewer or different words.</div></div>
-      <div class="focus-chip" id="focus-chip" role="status" hidden>
-        <span>Around <strong id="focus-title"></strong></span>
+      <div class="focus-chip" id="focus-chip" hidden>
+        <span aria-live="polite">Around <strong id="focus-title"></strong></span>
         <span class="hops" role="group" aria-label="How far to look">
           <button type="button" data-hops="1" aria-pressed="true">1 link</button>
           <button type="button" data-hops="2" aria-pressed="false">2 links</button>
