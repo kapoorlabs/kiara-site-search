@@ -45,6 +45,10 @@
                placeholder="Ask the Kubernetes docs anything…" disabled />
         <button class="btn" type="submit" disabled>Ask both</button>
       </form>
+      <p class="corpus">
+        Live demo over the public <a href="https://kubernetes.io/docs/">Kubernetes docs</a>:
+        <span data-corpus="files">1,792</span> pages, indexed in your browser. Pick a question or ask your own.
+      </p>
       <div class="chips" id="chips" aria-label="Example questions"></div>
       <p class="status" id="status" role="status" aria-live="polite"><span id="status-text">Fetching the Kubernetes docs…</span></p>
     </section>
@@ -185,6 +189,30 @@ open only the files it returns.</code></pre>
 
     <section id="numbers" class="numbers wrap" aria-labelledby="numbers-title">
       <h2 id="numbers-title">The numbers</h2>
+
+      <h3 class="num-h">On a public benchmark anyone can check</h3>
+      <p class="sub">
+        <a href="https://github.com/beir-cellar/beir">BEIR</a> SciFact: 300 scientific claims against 5,183 abstracts,
+        scored with the standard nDCG@10. Every other score below is as published in the
+        <a href="https://arxiv.org/abs/2104.08663">BEIR paper</a>.
+      </p>
+      <ol class="board" id="board" aria-label="SciFact nDCG@10, higher is better">
+        <li class="kiara" style="--s:0.737"><span class="who">Kiara <em>no model, no GPU</em></span><span class="bar"></span><b id="board-kiara">0.74</b></li>
+        <li style="--s:0.688"><span class="who">BM25 + cross-encoder <em>neural re-ranker</em></span><span class="bar"></span><b>0.69</b></li>
+        <li style="--s:0.675"><span class="who">docT5query <em>neural expansion</em></span><span class="bar"></span><b>0.68</b></li>
+        <li style="--s:0.671"><span class="who">ColBERT <em>neural</em></span><span class="bar"></span><b>0.67</b></li>
+        <li style="--s:0.665"><span class="who">BM25 <em>classic keyword search</em></span><span class="bar"></span><b>0.67</b></li>
+        <li style="--s:0.643"><span class="who">TAS-B <em>dense embeddings</em></span><span class="bar"></span><b>0.64</b></li>
+        <li style="--s:0.507"><span class="who">ANCE <em>dense embeddings</em></span><span class="bar"></span><b>0.51</b></li>
+        <li style="--s:0.318"><span class="who">DPR <em>dense embeddings</em></span><span class="bar"></span><b>0.32</b></li>
+        <li class="grep" style="--s:0.031"><span class="who">grep / ripgrep <em>our run</em></span><span class="bar"></span><b>0.03</b></li>
+      </ol>
+      <p class="fine board-note">
+        The paper’s systems date from 2021; today’s large embedding models score in this same range, some a little higher,
+        but they need a model and a vector for every page. Kiara gets there with a keyword index.
+      </p>
+
+      <h3 class="num-h">On the Kubernetes docs, what your agent actually pays</h3>
       <p class="sub">50 real questions over the 1,792-file Kubernetes docs, scored against hand-made answer keys.</p>
       <div class="table-scroll">
         <table id="bench-table">

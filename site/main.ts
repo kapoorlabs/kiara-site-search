@@ -72,8 +72,9 @@ async function loadBench() {
   const extra = [
     pair("k8s", "keyword") && `bare keywords ${pair("k8s", "keyword")}`,
     pair("k8s", "typo") && `keywords with typos ${pair("k8s", "typo")}`,
-    pair("scifact", "natural") && `SciFact scientific claims ${pair("scifact", "natural")}`,
   ].filter(Boolean);
+  const sf = nd("scifact", "natural", "kiara");
+  if (sf != null) $("#board-kiara").textContent = sf.toFixed(2);
   if (extra.length) $("#bench-note").insertAdjacentHTML("afterbegin", `Relevance for Kiara vs ripgrep elsewhere: ${extra.join(" · ")}. `);
 }
 void loadBench();

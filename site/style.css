@@ -232,3 +232,27 @@ tr.kiara td span.best { background: linear-gradient(var(--hl), var(--hl)) no-rep
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .marker { background-size: 100% 42%; }
 }
+
+/* Public leaderboard */
+.num-h { font: 500 1.35rem var(--serif); margin: 40px 0 0; text-wrap: balance; }
+.num-h:first-of-type { margin-top: 18px; }
+.board { list-style: none; margin: 0; padding: 0; max-width: 860px; }
+.board li {
+  display: grid; grid-template-columns: minmax(180px, 17rem) 1fr 3.2rem; align-items: center; gap: 14px;
+  padding: 7px 0; border-bottom: 1px dashed var(--rule);
+}
+.board .who { font: 500 0.95rem var(--sans); color: var(--ink-2); }
+.board .who em { display: block; font: normal 0.75rem var(--mono); color: var(--faint); }
+.board .bar { height: 10px; width: calc(var(--s) / 0.8 * 100%); background: var(--edge); border-radius: 2px; }
+.board b { font: 500 1.05rem var(--serif); text-align: right; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.board li.kiara .who, .board li.kiara b { color: var(--ink); font-weight: 650; }
+.board li.kiara .bar { background: var(--hl); box-shadow: inset 0 -3px 0 rgba(168, 70, 31, 0.35); height: 14px; }
+.board li.grep .bar { min-width: 3px; }
+.board-note { text-align: left; margin: 14px 0 0; max-width: 860px; }
+.corpus { margin: 14px 0 0; color: var(--ink-2); font-size: 0.98rem; }
+.corpus a { color: var(--accent); }
+@media (max-width: 560px) {
+  .board li { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+  .board .bar { max-width: 100%; }
+  .board .bar { grid-column: 1 / -1; grid-row: 2; }
+}
