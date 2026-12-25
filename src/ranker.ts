@@ -149,6 +149,20 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
     f.rows.push(row);
   }
 
+  // Exact-surface channel: stems without synonym folding, blended over the top lexical pool.
+  const noSynonyms = new Map<string, string>();
+  const exactCache = new Map<string, string | null>();
+  const exactToken = (token: string): string | null => {
+    let value = exactCache.get(token);
+    if (value === undefined) {
+      value = normalizeText(token, { stopwords: pipeline.stopwords, synonyms: noSynonyms }).terms[0] ?? null;
+      exactCache.set(token, value);
+    }
+    return value;
+  };
+  const split = (text: string): string[] => text.toLowerCase().split(/[\p{P}\p{S}\s]+/u).filter(Boolean);
+  const exactByPath = new Map<string, ExactStats>();
+  const exactDf = new Map<string, number>();
   if (options.documents) {
     const cache = new Map<string, string | null>();
     const normToken = (token: string): string | null => {
@@ -159,17 +173,44 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
       }
       return value;
     };
+    const exact = pipeline.mode === "pipeline";
     for (const doc of options.documents) {
       const f = files.get(doc.path);
       if (!f) continue;
       f.B = new Map();
       f.lenB = 0;
+      const st: ExactStats | null = exact ? { T: new Map(), H: new Map(), B: new Map(), lenT: 0, lenH: 0, lenB: 0 } : null;
+      if (st) {
+        for (const token of split(doc.path.replace(/\.[a-z]+$/, "") + " " + (f.rows[0]?.title ?? ""))) {
+          const t = exactToken(token);
+          if (t === null) continue;
+          st.T.set(t, 1);
+          st.lenT++;
+        }
+        for (const line of doc.content.split("\n")) {
+          if (!/^#{1,6}\s/.test(line)) continue;
+          for (const token of split(line)) {
+            const t = exactToken(token);
+            if (t === null) continue;
+            bump(st.H, t);
+            st.lenH++;
+          }
+        }
+      }
       for (const token of doc.content.toLowerCase().split(/[\p{P}\p{S}\s]+/u)) {
         if (token === "") continue;
+        if (st) {
+          const x = exactToken(token);
+          if (x !== null) { bump(st.B, x); st.lenB++; }
+        }
         const t = normToken(token);
         if (t === null) continue;
         bump(f.B, t);
         f.lenB++;
+      }
+      if (st) {
+        exactByPath.set(doc.path, st);
+        for (const t of new Set([...st.T.keys(), ...st.H.keys(), ...st.B.keys()])) bump(exactDf, t);
       }
     }
   }
@@ -189,50 +230,6 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
     const n = df.get(t) ?? 0;
     return n === 0 ? 0 : Math.log(1 + (N - n + 0.5) / (n + 0.5));
   };
-  // Exact-surface channel: stems without synonym folding, blended over the top lexical pool.
-  const noSynonyms = new Map<string, string>();
-  const exactCache = new Map<string, string | null>();
-  const exactToken = (token: string): string | null => {
-    let value = exactCache.get(token);
-    if (value === undefined) {
-      value = normalizeText(token, { stopwords: pipeline.stopwords, synonyms: noSynonyms }).terms[0] ?? null;
-      exactCache.set(token, value);
-    }
-    return value;
-  };
-  const split = (text: string): string[] => text.toLowerCase().split(/[\p{P}\p{S}\s]+/u).filter(Boolean);
-  const exactByPath = new Map<string, ExactStats>();
-  const exactDf = new Map<string, number>();
-  if (options.documents && pipeline.mode === "pipeline") {
-    for (const doc of options.documents) {
-      const f = files.get(doc.path);
-      if (!f) continue;
-      const st: ExactStats = { T: new Map(), H: new Map(), B: new Map(), lenT: 0, lenH: 0, lenB: 0 };
-      for (const token of split(doc.path.replace(/\.[a-z]+$/, "") + " " + (f.rows[0]?.title ?? ""))) {
-        const t = exactToken(token);
-        if (t === null) continue;
-        st.T.set(t, 1);
-        st.lenT++;
-      }
-      for (const line of doc.content.split("\n")) {
-        if (!/^#{1,6}\s/.test(line)) continue;
-        for (const token of split(line)) {
-          const t = exactToken(token);
-          if (t === null) continue;
-          bump(st.H, t);
-          st.lenH++;
-        }
-      }
-      for (const token of split(doc.content)) {
-        const t = exactToken(token);
-        if (t === null) continue;
-        bump(st.B, t);
-        st.lenB++;
-      }
-      exactByPath.set(doc.path, st);
-      for (const t of new Set([...st.T.keys(), ...st.H.keys(), ...st.B.keys()])) bump(exactDf, t);
-    }
-  }
   const exactAll = [...exactByPath.values()];
   const exactAvg: Record<Field, number> = {
     T: exactAll.reduce((a, x) => a + x.lenT, 0) / Math.max(exactAll.length, 1) || 1,

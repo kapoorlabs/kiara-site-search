@@ -149,11 +149,13 @@ async function buildIndex(options: KiaraMcpOptions): Promise<KiaraIndex> {
   });
 
   const bundle = bundleFromGraph(graph, { fields, meta: buildPipelineMetaFrom(options) });
-  const semantic = await buildSemantic(options, capped, source.root ?? resolve(cwd, options.target), log);
+  const semanticPending = buildSemantic(options, capped, source.root ?? resolve(cwd, options.target), log);
+  const ranker = createFileRanker(bundle, { documents: capped });
+  const semantic = await semanticPending;
   return {
     graph,
     bundle,
-    ranker: createFileRanker(bundle, { documents: capped }),
+    ranker,
     semantic,
     docsRoot: source.root,
     maxFileChars: options.maxFileChars,
