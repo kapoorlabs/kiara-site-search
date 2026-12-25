@@ -664,6 +664,29 @@ main {
   align-items: center;
   gap: 6px;
 }
+.legend-item,
+.legend-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.legend-item:hover,
+.legend-reset:hover { color: var(--text); }
+.legend-item:focus-visible,
+.legend-reset:focus-visible,
+.legend-option input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.legend-item[aria-pressed="false"] { opacity: 0.45; text-decoration: line-through; }
+.legend-reset { color: var(--accent); font-weight: 600; }
+.legend-option label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.legend-option input { margin: 0; accent-color: var(--accent); }
 .spacing {
   position: absolute;
   right: 14px;

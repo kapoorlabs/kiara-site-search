@@ -126,6 +126,29 @@ function start(): void {
         : `${shown} of ${model.nodes.length} files`;
   }
 
+  // ---- filters (compose with search) ------------------------------------------
+  const hiddenGroups = new Set<string>();
+  let linkedOnly = false;
+  let searchMatches: Set<string> | null = null;
+  function applyFilters(): void {
+    const narrowed = hiddenGroups.size > 0 || linkedOnly;
+    if (!searchMatches && !narrowed) {
+      graph.setFilter(null, null);
+      updateStats();
+      return;
+    }
+    const base = searchMatches ? withNeighbours(model, searchMatches) : new Set(model.nodes.map((n) => n.id));
+    const visible = new Set<string>();
+    for (const node of model.nodes) {
+      if (!base.has(node.id)) continue;
+      if (hiddenGroups.has(node.group)) continue;
+      if (linkedOnly && node.out.length + node.inc.length === 0) continue;
+      visible.add(node.id);
+    }
+    graph.setFilter(visible, searchMatches);
+    updateStats();
+  }
+
   // ---- search ---------------------------------------------------------------
   const runSearch = createSearch(model, data.search);
   let searchSeq = 0;
@@ -135,10 +158,10 @@ function start(): void {
     if (!query.trim()) {
       outcome = null;
       sidebar.showResults(null);
-      graph.setFilter(null, null);
+      searchMatches = null;
       emptyState.hidden = true;
       app.classList.remove("searching");
-      updateStats();
+      applyFilters();
       return;
     }
     sidebar.showResults(null, true);
@@ -149,9 +172,9 @@ function start(): void {
     sidebar.showTab("search");
     sidebar.showResults(result);
     const matches = new Set(result.hits.map((hit) => hit.id));
-    graph.setFilter(withNeighbours(model, matches), matches);
+    searchMatches = matches;
+    applyFilters();
     emptyState.hidden = matches.size > 0;
-    updateStats();
   }
   input.addEventListener("input", () => {
     window.clearTimeout(searchTimer);
@@ -280,15 +303,63 @@ function start(): void {
 
   // ---- legend ---------------------------------------------------------------
   const legend = document.getElementById("legend")!;
-  model.groups.forEach((group, index) => {
+  const unlinked = model.nodes.filter((n) => n.out.length + n.inc.length === 0).length;
+  const showAll = document.createElement("button");
+  showAll.type = "button";
+  showAll.className = "legend-reset";
+  showAll.textContent = "Show all";
+  showAll.hidden = true;
+  const syncReset = () => {
+    showAll.hidden = hiddenGroups.size === 0;
+  };
+  if (model.groups.length >= 2) {
+    model.groups.forEach((group, index) => {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "legend-item";
+      button.setAttribute("aria-pressed", "true");
+      button.title = "Show or hide this folder";
+      const swatch = document.createElement("span");
+      swatch.className = "swatch";
+      swatch.style.setProperty("--node", `var(--g${index % 8})`);
+      button.append(swatch, group || "(root)");
+      button.addEventListener("click", () => {
+        if (hiddenGroups.has(group)) hiddenGroups.delete(group);
+        else hiddenGroups.add(group);
+        button.setAttribute("aria-pressed", String(!hiddenGroups.has(group)));
+        syncReset();
+        applyFilters();
+      });
+      item.append(button);
+      legend.append(item);
+    });
+    const resetItem = document.createElement("li");
+    showAll.addEventListener("click", () => {
+      hiddenGroups.clear();
+      legend.querySelectorAll(".legend-item").forEach((b) => b.setAttribute("aria-pressed", "true"));
+      syncReset();
+      applyFilters();
+    });
+    resetItem.append(showAll);
+    legend.append(resetItem);
+  }
+  if (unlinked > 0) {
     const item = document.createElement("li");
-    const swatch = document.createElement("span");
-    swatch.className = "swatch";
-    swatch.style.setProperty("--node", `var(--g${index % 8})`);
-    item.append(swatch, group || "(root)");
+    item.className = "legend-option";
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.id = "linked-only";
+    box.addEventListener("change", () => {
+      linkedOnly = box.checked;
+      applyFilters();
+    });
+    label.append(box, `Linked only (hide ${unlinked} unlinked)`);
+    item.append(label);
     legend.append(item);
-  });
-  legend.hidden = model.groups.length < 2;
+  }
+  legend.hidden = legend.children.length === 0;
 
   updateStats();
   const deep = /^#doc=([^&]+)(?:&at=(.+))?$/.exec(location.hash);
