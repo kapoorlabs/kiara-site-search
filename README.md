@@ -565,6 +565,12 @@ kiara-viz   <docs-or-okf-dir> [options]   write an interactive map of your docs
 | `-o, --out <file>` | Where to write the map (default `docs-graph.html`) |
 | `--title <text>` | Title shown at the top of the page |
 
+Docs directory walks respect `.gitignore` files in the selected directory and its descendants. Nested rules apply relative to their directory; later matching rules override earlier ones. Ignored directories are pruned, so re-including a file requires re-including its parent directories first. Ignore files above the selected directory and global Git excludes are not read.
+
+Pass `--no-gitignore` to `kiara-index`, `kiara-mcp`, or `kiara-viz` to include ignored docs. The existing skips for dot-prefixed entries, `node_modules`, `dist`, and `demo-dist` still apply. OKF bundle loading is unchanged.
+
+Git is optional. Inside a Git worktree, scans honor its effective `core.ignoreCase` setting. Standalone directories and environments without Git use case-sensitive matching. `--no-gitignore` skips the rules and this configuration lookup. Unreadable ignore files produce a warning and leave inherited rules active.
+
 Run any command with `--help` for details.
 </details>
 

@@ -48,6 +48,8 @@ export interface KiaraMcpOptions {
   readonly synonymsFile?: string | null;
   /** Project raw tokens: skip stop-word removal, stemming and synonyms. */
   readonly normalize?: boolean;
+  /** Honor per-directory .gitignore rules in docs mode (default true). */
+  readonly gitignore?: boolean;
   /**
    * Deepest graph node: section | paragraph (default "section"). File ranking is the same either way;
    * section depth uses about half the memory, and passages are still cut per paragraph.
@@ -118,6 +120,7 @@ async function buildIndex(options: KiaraMcpOptions): Promise<KiaraIndex> {
   const source = await loadKnowledgeSource(options.target, {
     cwd,
     ...(okfOut ? { exclude: [okfOut] } : {}),
+    gitignore: options.gitignore,
   });
   for (const warning of source.warnings) log(`warning: ${warning}`);
   const fields: readonly FieldSpec[] = options.fields ?? [];

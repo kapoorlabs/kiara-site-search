@@ -15,6 +15,7 @@ memory at startup; nothing is written unless you pass --okf-out.
 Options:
   --stopwords <file>   Stop-word list file — replaces the built-in Snowball list
   --synonyms <file>    Synonym file — replaces the built-in seed
+  --no-gitignore       Include docs excluded by .gitignore
   --no-normalize       Index raw tokens: skip stop-word removal, stemming and
                        synonyms
   --graph-depth <d>    Deepest graph node: section | paragraph (default: section)
@@ -46,6 +47,7 @@ interface ParsedMcpArgs {
   stopwordsFile: string | null;
   synonymsFile: string | null;
   normalize: boolean;
+  gitignore?: boolean;
   graphDepth: GraphDepth;
   baseUrl: string;
   fields: FieldSpec[];
@@ -80,6 +82,8 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
       options.stopwordsFile = argv[++i] ?? fail("Missing value for --stopwords");
     } else if (arg === "--synonyms") {
       options.synonymsFile = argv[++i] ?? fail("Missing value for --synonyms");
+    } else if (arg === "--no-gitignore") {
+      options.gitignore = false;
     } else if (arg === "--no-normalize") {
       options.normalize = false;
     } else if (arg === "--graph-depth") {
