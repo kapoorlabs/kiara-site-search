@@ -19,6 +19,7 @@ Options:
                        synonyms
   --graph-depth <d>    Deepest graph node: section | paragraph (default: section)
   --base-url <prefix>  Prefix for page URLs, e.g. "/docs/" (docs mode)
+  --exclude <path>    Skip a file or folder relative to the docs directory (repeatable)
   --field name:type    Extra structured field from front matter; type is
                        text | number | boolean (repeatable)
   --okf-out <dir>      Also write the docs as an OKF bundle directory (docs mode)
@@ -48,6 +49,7 @@ interface ParsedMcpArgs {
   normalize: boolean;
   graphDepth: GraphDepth;
   baseUrl: string;
+  exclude: string[];
   fields: FieldSpec[];
   okfOut: string | null;
   maxFileChars?: number;
@@ -66,6 +68,7 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
     normalize: true,
     graphDepth: "section",
     baseUrl: "",
+    exclude: [],
     fields: [],
     okfOut: null,
     semantic: true,
@@ -90,6 +93,10 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
       options.graphDepth = value as GraphDepth;
     } else if (arg === "--base-url") {
       options.baseUrl = argv[++i] ?? fail("Missing value for --base-url");
+    } else if (arg === "--exclude") {
+      const path = argv[++i];
+      if (!path || path.startsWith("-")) fail("Missing value for --exclude");
+      options.exclude.push(path);
     } else if (arg === "--field") {
       const raw = argv[++i] ?? fail("Missing value for --field");
       const [name, type = "text"] = raw.split(":");

@@ -75,6 +75,27 @@ describe("kiara mcp server", () => {
     );
   });
 
+  it("excludes paths relative to the docs directory along with the export directory", async () => {
+    const docs = makeDocsRoot();
+    mkdirSync(join(docs, "drafts"));
+    writeFileSync(join(docs, "drafts", "draft.md"), "# A draft\n\nReference material.\n");
+    mkdirSync(join(docs, "generated"));
+    writeFileSync(join(docs, "generated", "index.md"), "---\nx-kiara-generated: true\n---\n");
+    writeFileSync(join(docs, "generated", "previous.md"), "# Previous export\n\nReference material.\n");
+    const client = await connectServer("docs", {
+      exclude: ["drafts", "./shipping.md"],
+      okfOut: "docs/generated",
+    });
+
+    try {
+      const result = await client.callTool({ name: "list_documents", arguments: {} });
+      expect(parsePayload(result as CallToolResult).documents.map((doc: { path: string }) => doc.path))
+        .toEqual(["payments.md"]);
+    } finally {
+      await client.close();
+    }
+  });
+
   it("indexes a docs directory and answers searches", async () => {
     const docs = makeDocsRoot();
     const client = await connectServer(docs);
