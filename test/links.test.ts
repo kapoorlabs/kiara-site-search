@@ -70,6 +70,12 @@ describe("resolveLink", () => {
     expect(resolveLink("/docs/nowhere/missing/", "index.md", corpus)).toBeNull();
   });
 
+  it("resolves extensionless Docusaurus links to .mdx files", () => {
+    const mdx = new Set(["intro.mdx", "guides/install.mdx", "guides/index.mdx"]);
+    expect(resolveLink("./guides/install", "intro.mdx", mdx)).toEqual({ path: "guides/install.mdx" });
+    expect(resolveLink("guides/", "intro.mdx", mdx)).toEqual({ path: "guides/index.mdx" });
+  });
+
   it("does not strip segments from relative links", () => {
     expect(resolveLink("docs/workloads/pods.md", "index.md", corpus)).toBeNull();
   });

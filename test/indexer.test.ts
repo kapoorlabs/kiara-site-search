@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { htmlTitle, htmlToText } from "../src/html.js";
-import { indexDocuments } from "../src/indexer.js";
+import { indexDocuments, loadSiteDocuments } from "../src/indexer.js";
 import { markdownToSections, parseFrontMatter, slugify } from "../src/markdown.js";
 
 const DOC = `---
@@ -99,5 +102,19 @@ describe("html helpers", () => {
     const html = "<html><head><title>Docs</title></head><body><h1>Hi</h1><p>Body</p></body></html>";
     expect(htmlTitle(html)).toBe("Docs");
     expect(htmlToText(html)).toBe("Hi Body");
+  });
+});
+describe("mdx", () => {
+  it("loads .mdx files and builds extensionless urls", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "kiara-mdx-"));
+    try {
+      writeFileSync(join(dir, "install.mdx"), "# Install\n\nRun the frobnicator.\n");
+      const documents = await loadSiteDocuments(dir);
+      expect(documents.map((document) => document.path)).toEqual(["install.mdx"]);
+      const bundle = indexDocuments(documents);
+      expect(bundle.rows[0].url).toBe("install");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

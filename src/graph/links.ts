@@ -182,8 +182,8 @@ export function resolveLink(
   const candidates: string[] = [];
   for (const root of roots) {
     candidates.push(root, ...markdownSwapCandidates(root));
-    if (!/\.[a-z0-9]+$/i.test(root)) candidates.push(`${root}.md`);
-    for (const extension of ["index.md", "_index.md", "index.markdown", "index.html"]) {
+    if (!/\.[a-z0-9]+$/i.test(root)) candidates.push(`${root}.md`, `${root}.mdx`);
+    for (const extension of ["index.md", "_index.md", "index.mdx", "index.markdown", "index.html"]) {
       candidates.push(`${root}/${extension}`);
     }
   }

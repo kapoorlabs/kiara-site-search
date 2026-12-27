@@ -9,6 +9,11 @@
   (`io.github.kapoorlabs/kiara-site-search`).
 - npm keywords and an updated package description.
 
+### Fixed
+- `.mdx` files (Docusaurus, Nextra, Astro) are now indexed. Their URLs drop the
+  extension, and extensionless links like `./guides/install` resolve to
+  `guides/install.mdx`.
+
 ## 1.0.0 — A docs search server for AI agents
 
 ### Added

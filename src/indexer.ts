@@ -16,7 +16,7 @@ export interface IndexDocument {
   readonly content: string;
 }
 
-const DEFAULT_EXTENSIONS = [".md", ".markdown", ".html", ".htm"];
+const DEFAULT_EXTENSIONS = [".md", ".mdx", ".markdown", ".html", ".htm"];
 const HTML_EXTENSIONS = new Set([".html", ".htm"]);
 const IGNORED_DIRECTORIES = new Set(["node_modules", "dist", "demo-dist"]);
 
@@ -101,7 +101,7 @@ export async function indexSite(
 }
 
 export function toUrl(path: string, baseUrl: string): string {
-  const withoutExtension = path.replace(/\.(md|markdown|html?)$/i, "");
+  const withoutExtension = path.replace(/\.(mdx?|markdown|html?)$/i, "");
   const cleanBase = baseUrl.replace(/\/+$/, "");
   return cleanBase ? `${cleanBase}/${withoutExtension}`.replace(/\/{2,}/g, "/") : withoutExtension;
 }
