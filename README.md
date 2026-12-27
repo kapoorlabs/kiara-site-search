@@ -557,6 +557,7 @@ kiara-viz   <docs-or-okf-dir> [options]   write an interactive map of your docs
 | `--no-semantic` | | ✅ | Keyword ranking only (skip meaning-based re-ranking of questions) |
 | `--semantic-cache <dir>` | | ✅ | Where to cache document embeddings (default `~/.cache/kiara-mcp`) |
 | `--wait-semantic` | | ✅ | Wait for embeddings before answering the first search |
+| `-v, --version` | ✅ | ✅ | Print the package version |
 
 `kiara-viz` options:
 
@@ -564,6 +565,7 @@ kiara-viz   <docs-or-okf-dir> [options]   write an interactive map of your docs
 | --- | --- |
 | `-o, --out <file>` | Where to write the map (default `docs-graph.html`) |
 | `--title <text>` | Title shown at the top of the page |
+| `-v, --version` | Print the package version |
 
 Run any command with `--help` for details.
 </details>
