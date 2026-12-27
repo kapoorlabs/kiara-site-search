@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.0.1 — MCP Registry listing
+
+### Added
+- `kiara-site-search` bin (same as `kiara-mcp`), so
+  `npx -y @kapoorlabs/kiara-site-search /path/to/docs` starts the MCP server.
+- `mcpName` and a `server.json` for the official MCP Registry
+  (`io.github.kapoorlabs/kiara-site-search`).
+- npm keywords and an updated package description.
+
+## 1.0.0 — A docs search server for AI agents
+
+### Added
+- **`kiara-mcp` ranks files and returns the paragraphs that answer**, with
+  line numbers, instead of whole files. It uses a section-level index with
+  paragraph passages and a BM25F ranker over Kiara's candidates, plus an
+  exact-wording channel so synonym folding can't bury the right file.
+- **Optional semantic re-rank** for question-like queries: local
+  `bge-small-en-v1.5` embeddings (optional `@huggingface/transformers`
+  dependency), cached on disk and built in the background. Flags:
+  `--no-semantic`, `--semantic-cache <dir>`, `--wait-semantic`.
+- **Benchmarks** (`npm run bench`): grep, ripgrep, BM25 and Kiara on the
+  Kubernetes docs (1,792 files, 50 questions), plus public BEIR SciFact
+  (nDCG@10 0.74). See [bench/README.md](./bench/README.md).
+- **`kiara-viz` filters**: focus on a file's neighbourhood, folder toggles,
+  linked-only, minimum links, front-matter fields, last-changed dates and
+  broken links. It also adds a full-width reader and a spacing slider.
+- Hugo-style site-absolute links resolve in the link graph.
+- A live demo site (GitHub Pages) comparing grep and Kiara on the Kubernetes docs.
+
+### Changed
+- Ranker postings are CSR typed arrays: same rankings, about half the
+  memory on large corpora (Kubernetes docs: 760 → 332 MB RSS).
+- The CLI exits by draining the event loop rather than `process.exit()`.
+
 ## 0.7.0 — Search and read your docs map
 
 ### Added

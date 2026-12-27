@@ -1,14 +1,15 @@
 {
   "name": "@kapoorlabs/kiara-site-search",
-  "version": "1.0.0",
-  "description": "Filter-first, private, in-process search for static sites: index Markdown or HTML once, ship a JSON bundle, search with typo-tolerant Kiara — no server, no tracking, no CDN calls.",
+  "version": "1.0.1",
+  "mcpName": "io.github.kapoorlabs/kiara-site-search",
+  "description": "Local MCP search server for your Markdown/HTML docs: AI agents get the few paragraphs that answer, ~100x fewer tokens than grep. Typo-tolerant, offline, no API keys. Also a static-site search box and a docs link-graph map.",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/kapoorlabs/kiara-site-search.git"
   },
-  "homepage": "https://github.com/kapoorlabs/kiara-site-search#readme",
+  "homepage": "https://kapoorlabs.github.io/kiara-site-search/",
   "bugs": "https://github.com/kapoorlabs/kiara-site-search/issues",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -32,6 +33,7 @@
     "LICENSE"
   ],
   "bin": {
+    "kiara-site-search": "dist/mcp/cli.js",
     "kiara-index": "dist/cli.js",
     "kiara-mcp": "dist/mcp/cli.js",
     "kiara-viz": "dist/viz/cli.js"
@@ -82,5 +84,28 @@
   },
   "optionalDependencies": {
     "@huggingface/transformers": "^3.8.1"
-  }
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "search",
+    "full-text-search",
+    "docs-search",
+    "bm25",
+    "rag",
+    "ai-agents",
+    "llm",
+    "claude",
+    "claude-code",
+    "cursor",
+    "copilot",
+    "documentation",
+    "markdown",
+    "static-site",
+    "site-search",
+    "knowledge-graph",
+    "typo-tolerant",
+    "offline"
+  ]
 }
