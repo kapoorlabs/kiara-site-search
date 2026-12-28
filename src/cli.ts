@@ -28,6 +28,7 @@ Options:
       --stopwords <file>  Stop-word list file (one word per line) — replaces the built-in Snowball list
       --synonyms <file>   Synonym file (canonical, synonym, … per line) — replaces the built-in seed
       --graph-depth <d>   Deepest graph node: paragraph | section (default: paragraph)
+      --no-gitignore      Include docs excluded by .gitignore
       --no-normalize      Index raw tokens: skip stop-word removal, stemming and synonyms
       --field name:type   Extra structured field from front matter; type is
                           text | number | boolean (repeatable)
@@ -44,6 +45,7 @@ interface CliOptions {
   synonymsFile: string | null;
   graphDepth: GraphDepth;
   normalize: boolean;
+  gitignore?: boolean;
   fields: FieldSpec[];
 }
 
@@ -89,6 +91,8 @@ function parseArgs(argv: readonly string[]): CliOptions {
         fail(`Invalid --graph-depth "${value}" (expected paragraph|section)`);
       }
       options.graphDepth = value;
+    } else if (arg === "--no-gitignore") {
+      options.gitignore = false;
     } else if (arg === "--no-normalize") {
       options.normalize = false;
     } else if (arg === "--field") {
@@ -139,7 +143,10 @@ try {
     ? readLexiconFile(options.synonymsFile, "synonyms", parseSynonymFile)
     : DEFAULT_SYNONYM_GROUPS;
 
-  const source = await loadKnowledgeSource(options.dir, options.okf ? { exclude: [options.okf] } : {});
+  const source = await loadKnowledgeSource(options.dir, {
+    gitignore: options.gitignore,
+    ...(options.okf ? { exclude: [options.okf] } : {}),
+  });
   for (const warning of source.warnings) process.stderr.write(`kiara-index: warning: ${warning}\n`);
   if (options.okf && source.mode === "okf") {
     fail(`--okf: "${options.dir}" is already an OKF bundle`);

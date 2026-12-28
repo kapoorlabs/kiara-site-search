@@ -22,6 +22,7 @@ diagrams included. Press ✕ or Esc to return to the map.
 Options:
   -o, --out <file>   Output HTML file (default: docs-graph.html)
       --title <text> Page title (default: the bundle title or directory name)
+      --no-gitignore Include docs excluded by .gitignore
   -h, --help         Show this help
 `;
 
@@ -34,6 +35,7 @@ interface CliOptions {
   dir: string;
   out: string;
   title: string | null;
+  gitignore?: boolean;
 }
 
 function parseArgs(argv: readonly string[]): CliOptions {
@@ -45,6 +47,8 @@ function parseArgs(argv: readonly string[]): CliOptions {
       process.exit(0);
     } else if (arg === "-o" || arg === "--out") {
       options.out = argv[++i] ?? fail("Missing value for --out");
+    } else if (arg === "--no-gitignore") {
+      options.gitignore = false;
     } else if (arg === "--title") {
       options.title = argv[++i] ?? fail("Missing value for --title");
     } else if (arg.startsWith("-")) {
@@ -109,7 +113,7 @@ async function main(): Promise<void> {
   const out = resolve(options.out);
   let source;
   try {
-    source = await loadKnowledgeSource(options.dir, { exclude: [out] });
+    source = await loadKnowledgeSource(options.dir, { exclude: [out], gitignore: options.gitignore });
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
   }
