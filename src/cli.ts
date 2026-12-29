@@ -11,6 +11,12 @@ import { RAW_MARKER, buildPipelineMeta } from "./pipeline/normalize.js";
 import type { FieldSpec } from "./types.js";
 import type { SynonymGroup } from "./pipeline/synonyms.js";
 
+const VERSION: string = (
+  JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+    version: string;
+  }
+).version;
+
 const USAGE = `kiara-index — build a Kiara search bundle from a docs directory or an OKF bundle
 
 Usage:
@@ -31,6 +37,7 @@ Options:
       --no-normalize      Index raw tokens: skip stop-word removal, stemming and synonyms
       --field name:type   Extra structured field from front matter; type is
                           text | number | boolean (repeatable)
+  -v, --version           Print the version
   -h, --help              Show this help
 `;
 
@@ -64,6 +71,9 @@ function parseArgs(argv: readonly string[]): CliOptions {
     const arg = argv[i];
     if (arg === "-h" || arg === "--help") {
       process.stdout.write(USAGE);
+      process.exit(0);
+    } else if (arg === "-v" || arg === "--version") {
+      process.stdout.write(`${VERSION}\n`);
       process.exit(0);
     } else if (arg === "-o" || arg === "--out") {
       options.out = argv[++i] ?? fail("Missing value for --out");

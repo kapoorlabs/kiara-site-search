@@ -1,7 +1,14 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import type { FieldSpec } from "../types.js";
 import type { GraphDepth } from "../graph/builder.js";
 import { startMcpServer, type KiaraMcpOptions } from "./server.js";
+
+const VERSION: string = (
+  JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
+    version: string;
+  }
+).version;
 
 const USAGE = `kiara-mcp — local MCP server exposing Kiara knowledge-graph search over stdio
 
@@ -28,6 +35,7 @@ Options:
   --no-semantic        Lexical only: skip local embedding re-rank of questions
   --semantic-cache <d> Directory for cached chunk vectors (default ~/.cache/kiara-mcp)
   --wait-semantic      Embed all docs before serving (default: background)
+  -v, --version        Print the version
   -h, --help           Show this help
 
 Tools exposed to the MCP client:
@@ -76,6 +84,9 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
     const arg = argv[i];
     if (arg === "-h" || arg === "--help") {
       options.help = true;
+    } else if (arg === "-v" || arg === "--version") {
+      process.stdout.write(`${VERSION}\n`);
+      process.exit(0);
     } else if (arg === "--stopwords") {
       options.stopwordsFile = argv[++i] ?? fail("Missing value for --stopwords");
     } else if (arg === "--synonyms") {

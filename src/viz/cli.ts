@@ -1,9 +1,15 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { loadKnowledgeSource } from "../okf/source.js";
 import { buildVizData, fileImageLoader, renderVizPage } from "./render.js";
+
+const VERSION: string = (
+  JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
+    version: string;
+  }
+).version;
 
 const USAGE = `kiara-viz — see your docs as an interactive graph
 
@@ -22,6 +28,7 @@ diagrams included. Press ✕ or Esc to return to the map.
 Options:
   -o, --out <file>   Output HTML file (default: docs-graph.html)
       --title <text> Page title (default: the bundle title or directory name)
+  -v, --version      Print the version
   -h, --help         Show this help
 `;
 
@@ -42,6 +49,9 @@ function parseArgs(argv: readonly string[]): CliOptions {
     const arg = argv[i];
     if (arg === "-h" || arg === "--help") {
       process.stdout.write(USAGE);
+      process.exit(0);
+    } else if (arg === "-v" || arg === "--version") {
+      process.stdout.write(`${VERSION}\n`);
       process.exit(0);
     } else if (arg === "-o" || arg === "--out") {
       options.out = argv[++i] ?? fail("Missing value for --out");
