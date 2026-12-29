@@ -1,14 +1,8 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
 import type { FieldSpec } from "../types.js";
 import type { GraphDepth } from "../graph/builder.js";
 import { startMcpServer, type KiaraMcpOptions } from "./server.js";
-
-const VERSION: string = (
-  JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
-    version: string;
-  }
-).version;
+import { VERSION } from "../version.js";
 
 const USAGE = `kiara-mcp — local MCP server exposing Kiara knowledge-graph search over stdio
 

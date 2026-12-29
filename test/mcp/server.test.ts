@@ -7,6 +7,10 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { createKiaraMcpServer, MCP_SERVER_VERSION } from "../../src/mcp/server.js";
 
+const packageVersion = (
+  JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }
+).version;
+
 const PAYMENTS_MD = `---
 title: Payments Guide
 ---
@@ -65,8 +69,11 @@ function parsePayload(result: CallToolResult): any {
 }
 
 describe("kiara mcp server", () => {
-  it("reports the server version", () => {
-    expect(MCP_SERVER_VERSION).toBe("0.7.0");
+  it("reports the package version", async () => {
+    expect(MCP_SERVER_VERSION).toBe(packageVersion);
+    const client = await connectServer(makeDocsRoot());
+    expect(client.getServerVersion()).toMatchObject({ name: "kiara-mcp", version: packageVersion });
+    await client.close();
   });
 
   it("throws for a missing target", async () => {

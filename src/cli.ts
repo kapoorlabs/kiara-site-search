@@ -10,12 +10,7 @@ import { parseSynonymFile, DEFAULT_SYNONYM_GROUPS } from "./pipeline/synonyms.js
 import { RAW_MARKER, buildPipelineMeta } from "./pipeline/normalize.js";
 import type { FieldSpec } from "./types.js";
 import type { SynonymGroup } from "./pipeline/synonyms.js";
-
-const VERSION: string = (
-  JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
-    version: string;
-  }
-).version;
+import { VERSION } from "./version.js";
 
 const USAGE = `kiara-index — build a Kiara search bundle from a docs directory or an OKF bundle
 

@@ -1,15 +1,10 @@
 #!/usr/bin/env node
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { loadKnowledgeSource } from "../okf/source.js";
 import { buildVizData, fileImageLoader, renderVizPage } from "./render.js";
-
-const VERSION: string = (
-  JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
-    version: string;
-  }
-).version;
+import { VERSION } from "../version.js";
 
 const USAGE = `kiara-viz — see your docs as an interactive graph
 
