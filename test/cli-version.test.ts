@@ -3,46 +3,53 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { VERSION } from "../src/version.js";
 
 const root = process.cwd();
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
   version: string;
 };
 
-function runBundledCli(entry: string, outRel: string, flag: string): string {
-  const tmp = mkdtempSync(join(tmpdir(), "kiara-cli-version-"));
-  const outfile = join(tmp, outRel);
-  try {
-    // The CLIs resolve the version from ../package.json (or ../../) relative to
-    // import.meta.url, so reproduce the dist layout next to a copy of package.json.
+describe("VERSION", () => {
+  it("matches package.json", () => {
+    expect(VERSION).toBe(version);
+  });
+});
+
+describe("cli --version", () => {
+  let tmp: string;
+
+  // Bundle all three CLIs once into tmp/bin/, next to a copy of package.json,
+  // so src/version.ts resolves ../package.json the same way it does from dist/.
+  beforeAll(() => {
+    tmp = mkdtempSync(join(tmpdir(), "kiara-cli-version-"));
     buildSync({
-      entryPoints: [join(root, entry)],
+      entryPoints: {
+        "kiara-index": join(root, "src/cli.ts"),
+        "kiara-mcp": join(root, "src/mcp/cli.ts"),
+        "kiara-viz": join(root, "src/viz/cli.ts"),
+      },
       bundle: true,
       platform: "node",
       format: "esm",
-      outfile,
+      outdir: join(tmp, "bin"),
       packages: "external",
       logLevel: "silent",
     });
     cpSync(join(root, "package.json"), join(tmp, "package.json"));
     symlinkSync(join(root, "node_modules"), join(tmp, "node_modules"));
-    return execFileSync(process.execPath, [outfile, flag], { cwd: root, encoding: "utf8" });
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
-}
+  });
 
-describe("cli --version", () => {
-  it("prints the package version for each CLI", () => {
-    const cases = [
-      { entry: "src/cli.ts", out: "dist/cli.js" },
-      { entry: "src/mcp/cli.ts", out: "dist/mcp/cli.js" },
-      { entry: "src/viz/cli.ts", out: "dist/viz/cli.js" },
-    ];
-    for (const c of cases) {
-      expect(runBundledCli(c.entry, c.out, "--version").trim()).toBe(version);
-      expect(runBundledCli(c.entry, c.out, "-v").trim()).toBe(version);
-    }
-  }, 120_000);
+  afterAll(() => {
+    rmSync(tmp, { recursive: true, force: true });
+  });
+
+  const run = (cli: string, flag: string): string =>
+    execFileSync(process.execPath, [join(tmp, "bin", `${cli}.js`), flag], { encoding: "utf8" }).trim();
+
+  it.each(["kiara-index", "kiara-mcp", "kiara-viz"])("%s prints the version for --version and -v", (cli) => {
+    expect(run(cli, "--version")).toBe(version);
+    expect(run(cli, "-v")).toBe(version);
+  });
 });

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `--version` / `-v` for `kiara-index`, `kiara-mcp` and `kiara-viz`.
+
+### Fixed
+- `kiara-mcp` now reports the package version to MCP clients during the
+  initialize handshake (it reported `0.7.0`).
+
 ## 1.0.1 — MCP Registry listing
 
 ### Added

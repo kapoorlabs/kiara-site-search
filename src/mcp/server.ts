@@ -35,9 +35,10 @@ import { createFileRanker, type FileRanker } from "../ranker.js";
 import { fuseScores, isQuestionLike } from "../fusion.js";
 import { createSemanticIndex, defaultSemanticCacheDir, loadTransformersEmbedder, type Embedder, type SemanticIndex } from "../semantic.js";
 import type { FieldSpec, SiteSearchBundleV2 } from "../types.js";
+import { VERSION } from "../version.js";
 
 /** Server version reported during the MCP initialize handshake. */
-export const MCP_SERVER_VERSION = "0.7.0";
+export const MCP_SERVER_VERSION: string = VERSION;
 
 export interface KiaraMcpOptions {
   /** Docs directory (docs mode) or an OKF v0.3 bundle directory (OKF mode). */
