@@ -1,13 +1,17 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
 ### Added
 - `--version` / `-v` for `kiara-index`, `kiara-mcp` and `kiara-viz`.
+- Repeatable `--exclude <path>` for files and folders under the docs directory
+  in `kiara-index`, `kiara-mcp` and `kiara-viz`.
 
 ### Fixed
 - `kiara-mcp` now reports the package version to MCP clients during the
   initialize handshake (it reported `0.7.0`).
+- CLI warnings identify exclusions that do not exist or have no effect on an
+  OKF bundle.
 
 ## 1.0.1 — MCP Registry listing
 
