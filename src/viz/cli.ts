@@ -21,11 +21,11 @@ clicking a file opens it rendered — images, code, callouts and Mermaid
 diagrams included. Press ✕ or Esc to return to the map.
 
 Options:
-  -o, --out <file>   Output HTML file (default: docs-graph.html)
+  -o, --out <file>     Output HTML file (default: docs-graph.html)
       --exclude <path> Skip a file or folder relative to the docs directory (repeatable)
-      --title <text> Page title (default: the bundle title or directory name)
-  -v, --version      Print the version
-  -h, --help         Show this help
+      --title <text>   Page title (default: the bundle title or directory name)
+  -v, --version        Print the version
+  -h, --help           Show this help
 `;
 
 function fail(message: string): never {

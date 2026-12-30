@@ -22,7 +22,7 @@ Usage:
 
 Options:
   -o, --out <file>        Output bundle path (default: search-index.json)
-      --exclude <path>   Skip a file or folder relative to the docs directory (repeatable)
+      --exclude <path>    Skip a file or folder relative to the docs directory (repeatable)
       --okf [dir]         Also write the docs as an OKF bundle directory
                           (default dir: knowledge)
       --title <text>      OKF bundle title (default: the docs directory name)

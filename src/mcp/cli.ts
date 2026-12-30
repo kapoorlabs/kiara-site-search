@@ -20,7 +20,7 @@ Options:
                        synonyms
   --graph-depth <d>    Deepest graph node: section | paragraph (default: section)
   --base-url <prefix>  Prefix for page URLs, e.g. "/docs/" (docs mode)
-  --exclude <path>    Skip a file or folder relative to the docs directory (repeatable)
+  --exclude <path>     Skip a file or folder relative to the docs directory (repeatable)
   --field name:type    Extra structured field from front matter; type is
                        text | number | boolean (repeatable)
   --okf-out <dir>      Also write the docs as an OKF bundle directory (docs mode)
