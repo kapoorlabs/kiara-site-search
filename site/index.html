@@ -30,7 +30,7 @@
       <a href="#start">Install</a>
       <a href="#numbers">Numbers</a>
       <a href="#faq">FAQ</a>
-      <a href="https://github.com/kapoorlabs/kiara-site-search" rel="noopener">GitHub</a>
+      <a href="https://github.com/kapoorlabs/kiara-site-search" rel="noopener" data-track="github-nav">GitHub</a>
     </nav>
   </header>
 
@@ -68,6 +68,19 @@
           <figcaption><p class="read" id="kiara-read"></p><p class="found" id="kiara-found"></p></figcaption>
         </figure>
       </div>
+
+      <aside class="next" aria-labelledby="next-title">
+        <h2 id="next-title">Try it on your own docs</h2>
+        <div class="panel">
+          <p class="where">With Claude Code, in a terminal:</p>
+          <pre><code id="c0">claude mcp add my-docs -- npx -y -p @kapoorlabs/kiara-site-search kiara-mcp /path/to/docs</code></pre>
+          <button class="copy" type="button" data-copy="c0" data-track="copy-result-install" aria-label="Copy install command">Copy</button>
+        </div>
+        <div class="next-links">
+          <a class="btn" href="https://github.com/kapoorlabs/kiara-site-search" rel="noopener" data-track="github-result-star">Star on GitHub</a>
+          <a href="#start" data-track="result-other-agents">Copilot, VS Code, Cursor and Claude Desktop setup</a>
+        </div>
+      </aside>
 
       <div class="duel">
         <section class="lane grep" aria-label="What grep hands the agent">
@@ -124,7 +137,7 @@
           <div class="panel" role="tabpanel" id="cfg-claude-code" aria-labelledby="tab-claude-code">
             <p class="where">In a terminal:</p>
             <pre><code id="c1">claude mcp add my-docs -- npx -y -p @kapoorlabs/kiara-site-search kiara-mcp /path/to/docs</code></pre>
-            <button class="copy" type="button" data-copy="c1">Copy</button>
+            <button class="copy" type="button" data-copy="c1" data-track="copy-claude-code">Copy</button>
           </div>
           <div class="panel" role="tabpanel" id="cfg-copilot" aria-labelledby="tab-copilot" hidden>
             <p class="where"><code>~/.copilot/mcp-config.json</code></p>
@@ -138,7 +151,7 @@
     }
   }
 }</code></pre>
-            <button class="copy" type="button" data-copy="c2">Copy</button>
+            <button class="copy" type="button" data-copy="c2" data-track="copy-copilot">Copy</button>
           </div>
           <div class="panel" role="tabpanel" id="cfg-vscode" aria-labelledby="tab-vscode" hidden>
             <p class="where"><code>.vscode/mcp.json</code></p>
@@ -151,7 +164,7 @@
     }
   }
 }</code></pre>
-            <button class="copy" type="button" data-copy="c3">Copy</button>
+            <button class="copy" type="button" data-copy="c3" data-track="copy-vscode">Copy</button>
           </div>
           <div class="panel" role="tabpanel" id="cfg-cursor" aria-labelledby="tab-cursor" hidden>
             <p class="where"><code>.cursor/mcp.json</code></p>
@@ -163,7 +176,7 @@
     }
   }
 }</code></pre>
-            <button class="copy" type="button" data-copy="c4">Copy</button>
+            <button class="copy" type="button" data-copy="c4" data-track="copy-cursor">Copy</button>
           </div>
           <div class="panel" role="tabpanel" id="cfg-desktop" aria-labelledby="tab-desktop" hidden>
             <p class="where"><code>claude_desktop_config.json</code></p>
@@ -175,7 +188,7 @@
     }
   }
 }</code></pre>
-            <button class="copy" type="button" data-copy="c5">Copy</button>
+            <button class="copy" type="button" data-copy="c5" data-track="copy-claude-desktop">Copy</button>
           </div>
         </div>
       </div>
@@ -190,7 +203,7 @@
 Use the `search` tool from the `my-docs` MCP server for any question
 about the docs. Do not grep or read files blindly: search first, then
 open only the files it returns.</code></pre>
-            <button class="copy" type="button" data-copy="c6">Copy</button>
+            <button class="copy" type="button" data-copy="c6" data-track="copy-agent-instructions">Copy</button>
           </div>
         </div>
       </div>
@@ -259,7 +272,7 @@ open only the files it returns.</code></pre>
       <h2 id="faq-title">Questions</h2>
       <details>
         <summary>Does anything leave my machine?</summary>
-        <p>No. Indexing, search and the optional embedding model all run locally. No API keys, accounts or telemetry.</p>
+        <p>No. Indexing, search and the optional embedding model all run locally. No API keys, accounts or telemetry.<span id="analytics-note" hidden> This demo page counts visits and button clicks with <a href="https://www.goatcounter.com/">GoatCounter</a>: no cookies, and your questions are never sent.</span></p>
       </details>
       <details>
         <summary>Why not just let the agent use grep?</summary>
@@ -278,7 +291,7 @@ open only the files it returns.</code></pre>
 
   <footer class="foot wrap">
     <p>
-      MIT · <a href="https://github.com/kapoorlabs/kiara-site-search">GitHub</a> · <a href="https://www.npmjs.com/package/@kapoorlabs/kiara-site-search">npm</a>
+      MIT · <a href="https://github.com/kapoorlabs/kiara-site-search" data-track="github-footer">GitHub</a> · <a href="https://www.npmjs.com/package/@kapoorlabs/kiara-site-search" data-track="npm-footer">npm</a>
       · Same index also powers a <a href="https://github.com/kapoorlabs/kiara-site-search#visualize">docs reader and map</a>
       and a <a href="https://github.com/kapoorlabs/kiara-site-search#site-search">search box for your site</a>.
     </p>

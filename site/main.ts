@@ -3,6 +3,7 @@ import { createGraph, type GraphView } from "../src/viz/client/graph.js";
 import { buildModel } from "../src/viz/client/model.js";
 import { DEMO_MAP_PREFIX, type DemoMapSnapshot } from "../src/viz/client/demo-map.js";
 import { marked } from "marked";
+import { startAnalytics } from "./analytics.js";
 
 interface Query { id: string; question: string; keywords: string; relevant: Record<string, number> }
 interface Corpus { commit: string; files: number; bytes: number; docs: { path: string; content: string }[]; queries: Query[] }
@@ -13,6 +14,13 @@ const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySe
 const BASE = import.meta.env.BASE_URL;
 const fmt = new Intl.NumberFormat("en-US");
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+const track = startAnalytics(import.meta.env.VITE_GOATCOUNTER_CODE);
+$("#analytics-note").hidden = !track;
+document.addEventListener("click", (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-track]");
+  if (el) track?.(el.dataset.track!);
+});
 
 /* ---------- copy buttons + tabs ---------- */
 document.addEventListener("click", async (e) => {
@@ -121,9 +129,14 @@ $("#chips").addEventListener("click", (e) => {
   const chip = (e.target as HTMLElement).closest<HTMLButtonElement>(".chip");
   if (!chip) return;
   input.value = chip.dataset.q!;
+  track?.("search-example");
   search(input.value);
 });
-$("#ask").addEventListener("submit", (e) => { e.preventDefault(); search(input.value); });
+$("#ask").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (ready && input.value.trim()) track?.("search-own");
+  search(input.value);
+});
 
 function search(text: string) {
   if (!ready || !text.trim()) return;
