@@ -51,6 +51,54 @@ describe("bundled CLIs", () => {
     expect(result.stderr).toContain("Missing value for --exclude");
   });
 
+  it.each([
+    ["kiara-index", "--out", "--version"],
+    ["kiara-index", "--title", "--version"],
+    ["kiara-index", "--base-url", "--version"],
+    ["kiara-index", "--stopwords", "--version"],
+    ["kiara-index", "--synonyms", "--version"],
+    ["kiara-index", "--graph-depth", "--version"],
+    ["kiara-index", "--field", "--version"],
+    ["kiara-mcp", "--stopwords", "--version"],
+    ["kiara-mcp", "--synonyms", "--version"],
+    ["kiara-mcp", "--graph-depth", "--version"],
+    ["kiara-mcp", "--base-url", "--version"],
+    ["kiara-mcp", "--field", "--version"],
+    ["kiara-mcp", "--okf-out", "--version"],
+    ["kiara-mcp", "--max-file-chars", "--version"],
+    ["kiara-mcp", "--row-pool", "--no-semantic"],
+    ["kiara-mcp", "--semantic-cache", "--version"],
+    ["kiara-viz", "--out", "-v"],
+    ["kiara-viz", "--title", "--version"],
+  ])("%s rejects %s followed by %s", (cli, flag, nextFlag) => {
+    const result = spawnSync(process.execPath, [join(tmp, "bin", `${cli}.js`), "docs", flag, nextFlag], {
+      cwd: tmp,
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stderr).toContain(`Missing value for ${flag}`);
+  });
+
+  it.each([
+    ["kiara-index", "--base-url", ""],
+    ["kiara-mcp", "--row-pool", "20"],
+    ["kiara-viz", "--title", "-draft"],
+  ])("%s accepts a value for %s before another flag", (cli, flag, value) => {
+    const result = spawnSync(process.execPath, [join(tmp, "bin", `${cli}.js`), flag, value, "--version"], {
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe(version);
+  });
+
+  it("still validates negative numbers as values for MCP options", () => {
+    const result = spawnSync(process.execPath, [join(tmp, "bin", "kiara-mcp.js"), "--row-pool", "-1"], {
+      encoding: "utf8",
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Invalid --row-pool "-1" (expected a positive integer)');
+  });
+
   it("excludes relative paths and warns for missing paths and OKF input", () => {
     const docs = join(tmp, "docs");
     mkdirSync(docs);
@@ -67,6 +115,9 @@ describe("bundled CLIs", () => {
     const okf = index("bundle", "--exclude", "keep.md");
     expect(okf.status, okf.stderr).toBe(0);
     expect(okf.stderr).toContain("--exclude has no effect");
+    const defaultOkf = index("docs", "--okf", "--out", "with-okf.json");
+    expect(defaultOkf.status, defaultOkf.stderr).toBe(0);
+    expect(defaultOkf.stdout).toContain("knowledge/");
   });
 
   const run = (cli: string, flag: string): string =>

@@ -2,6 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import { optionValue } from "../cli-args.js";
 import { loadKnowledgeSource } from "../okf/source.js";
 import { buildVizData, fileImageLoader, renderVizPage } from "./render.js";
 import { VERSION } from "../version.js";
@@ -51,13 +52,13 @@ function parseArgs(argv: readonly string[]): CliOptions {
       process.stdout.write(`${VERSION}\n`);
       process.exit(0);
     } else if (arg === "-o" || arg === "--out") {
-      options.out = argv[++i] ?? fail("Missing value for --out");
+      options.out = optionValue(argv[++i]) ?? fail("Missing value for --out");
     } else if (arg === "--exclude") {
       const path = argv[++i];
       if (!path || path.startsWith("-")) fail("Missing value for --exclude");
       options.exclude.push(path);
     } else if (arg === "--title") {
-      options.title = argv[++i] ?? fail("Missing value for --title");
+      options.title = optionValue(argv[++i]) ?? fail("Missing value for --title");
     } else if (arg.startsWith("-")) {
       fail(`Unknown option "${arg}"`);
     } else if (!options.dir) {
