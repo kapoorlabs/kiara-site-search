@@ -96,7 +96,8 @@
       </div>
       <p class="fine">
         Everything above ran in your browser, over the real Kubernetes docs. The grep side ranks files the way
-        <code>rg -i -c</code> does, and the agent reads its top 5 whole. A page is about 500 tokens.
+        <code>rg -i -c</code> does, and its token count assumes the agent reads the top 5 files in full; an agent
+        that reads only parts would use less (<a href="#faq-grep-tokens">more on this</a>). A page is about 500 tokens.
         “Answer page” comes from the benchmark’s hand-made labels. This page runs Kiara’s keyword engine; the MCP
         server also re-ranks full questions with a small local model, which scores higher still.
       </p>
@@ -263,7 +264,7 @@ open only the files it returns.</code></pre>
         </table>
       </div>
       <p class="fine" id="bench-note">
-        Rerun it yourself with <code>npm run bench</code>. Method, questions, labels and full results are
+        For grep, ripgrep and BM25, the agent is assumed to read the top 5 files in full. Rerun it yourself with <code>npm run bench</code>. Method, questions, labels and full results are
         <a href="https://github.com/kapoorlabs/kiara-site-search/blob/main/bench/README.md">published here</a>.
       </p>
     </section>
@@ -276,7 +277,13 @@ open only the files it returns.</code></pre>
       </details>
       <details>
         <summary>Why not just let the agent use grep?</summary>
-        <p>grep returns every file that mentions a word, ranked by how often. The agent then reads whole files, and long reference pages bury the page that explains the answer. Kiara ranks by relevance, forgives typos, and hands over only the paragraphs that match.</p>
+        <p>grep is great when you know the exact word. But it matches text, not meaning, and doesn’t rank by relevance, so long reference pages that repeat a word can bury the page that explains the answer. Kiara ranks by relevance, forgives typos, and hands over only the paragraphs that match.</p>
+      </details>
+      <details>
+        <summary>grep only returns matching lines. Where do all the tokens come from?</summary>
+        <p id="faq-grep-tokens">From what the agent does next. grep needs a text pattern, not a question, so the agent has to guess which words your docs use. It gets unranked matches, opens a file to check, and searches again if it’s the wrong one. Each result normally stays in its context.</p>
+        <p>The grep number in this demo is a heavy case: it assumes the agent opens the 5 files with the most matching lines and reads them in full. An agent that reads only parts of files uses fewer tokens. It also covers a single search, not a whole task, so don’t expect your total bill to drop 100×.</p>
+        <p>For a whole-task comparison, <a href="https://github.com/zilliztech/claude-context/tree/master/evaluation">Zilliz measured coding agents</a> on 30 SWE-bench tasks: about 73,000 tokens with grep only and 44,000 with semantic search added, at the same accuracy. That’s code rather than docs, and Zilliz makes a search tool too.</p>
       </details>
       <details>
         <summary>How is this different from Context7 or DeepWiki?</summary>
