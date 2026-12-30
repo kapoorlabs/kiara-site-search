@@ -56,6 +56,8 @@ export interface KiaraMcpOptions {
   readonly graphDepth?: GraphDepth;
   /** Prefix for page URLs, e.g. "/docs/" (docs mode). */
   readonly baseUrl?: string;
+  /** Files or folders to skip, relative to the docs directory (docs mode). */
+  readonly exclude?: readonly string[];
   /** Extra structured front-matter fields (docs mode). */
   readonly fields?: readonly FieldSpec[];
   /** Write the docs as an OKF bundle to this directory (docs mode; default: off). */
@@ -119,6 +121,7 @@ async function buildIndex(options: KiaraMcpOptions): Promise<KiaraIndex> {
   const source = await loadKnowledgeSource(options.target, {
     cwd,
     ...(okfOut ? { exclude: [okfOut] } : {}),
+    excludeFromRoot: options.exclude,
   });
   for (const warning of source.warnings) log(`warning: ${warning}`);
   const fields: readonly FieldSpec[] = options.fields ?? [];

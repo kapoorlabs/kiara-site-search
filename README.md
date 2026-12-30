@@ -544,6 +544,7 @@ kiara-viz   <docs-or-okf-dir> [options]   write an interactive map of your docs
 | Option | `kiara-index` | `kiara-mcp` | What it does |
 | --- | :-: | :-: | --- |
 | `-o, --out <file>` | ✅ | | Where to write the index (default `search-index.json`) |
+| `--exclude <path>` | ✅ | ✅ | Skip a file or folder relative to the docs directory (repeatable, docs mode) |
 | `--base-url <prefix>` | ✅ | ✅ | URL prefix for result links, e.g. `/docs/` |
 | `--field name:type` | ✅ | ✅ | Make a front-matter field filterable (`text`, `number`, `boolean`) |
 | `--okf [dir]` | ✅ | | Also write your docs as an OKF bundle (default dir `knowledge`) |
@@ -564,10 +565,13 @@ kiara-viz   <docs-or-okf-dir> [options]   write an interactive map of your docs
 | Option | What it does |
 | --- | --- |
 | `-o, --out <file>` | Where to write the map (default `docs-graph.html`) |
+| `--exclude <path>` | Skip a file or folder relative to the docs directory (repeatable, docs mode) |
 | `--title <text>` | Title shown at the top of the page |
 | `-v, --version` | Print the package version |
 
 Run any command with `--help` for details.
+
+For example, `kiara-index ./docs --exclude drafts --exclude generated/api` skips both paths under `./docs`.
 </details>
 
 <details>
