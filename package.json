@@ -1,6 +1,6 @@
 {
   "name": "@kapoorlabs/kiara-site-search",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "mcpName": "io.github.kapoorlabs/kiara-site-search",
   "description": "Local MCP search server for your Markdown/HTML docs: AI agents get the few paragraphs that answer, ~100x fewer tokens than grep. Typo-tolerant, offline, no API keys. Also a static-site search box and a docs link-graph map.",
   "type": "module",
