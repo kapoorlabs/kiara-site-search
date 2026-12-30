@@ -24,16 +24,20 @@ On the public [BEIR SciFact](#proof) benchmark it scores **0.74 nDCG@10**, above
 
 ## Why
 
-When you ask a coding agent about your docs, it runs `grep`, gets hundreds of files back, and reads
-them whole. That's slow, expensive, and the right page is often buried. On the Kubernetes docs
-(1,792 files, 50 real questions):
+When you ask a coding agent about your docs, it runs `grep`, gets matches from hundreds of files in no
+order of relevance, and opens files to find the answer. That's slow, expensive, and the right page is
+often buried. On the Kubernetes docs (1,792 files, 50 real questions):
 
 | | `grep` / `rg` | **Kiara** |
 | --- | --- | --- |
-| Text the agent has to read per question | ~165,000 tokens | **~1,500 tokens** (about 100× less) |
-| The page that answers it is in what the agent reads | 28% of the time | **90%** of the time |
+| Text the agent reads per question* | ~165,000 tokens | **~1,500 tokens** (about 100× less) |
+| The page that answers it is in what the agent reads* | 28% of the time | **90%** of the time |
 | Typos (`netwrok polcy`) | miss | **fixed automatically** |
 | Time per search | 50 ms (rg) to 1.2 s (grep) | **about 5 ms** |
+
+\* For grep, this assumes the agent opens the 5 files with the most matching lines and reads them in
+full. An agent that reads only parts of files uses fewer tokens. For Kiara, it's the search response.
+[More on this](#grep-tokens).
 
 It runs on your machine: no API keys, no account, and your docs never leave your computer.
 
@@ -174,6 +178,9 @@ vector per page. Kiara's keyword index alone matches the neural re-ranker; its s
 | Text the agent reads (median) | **~1.5k tokens** | ~18k | ~165k | ~165k |
 | Answer page in that text | **90%** | 76% | 28% | 28% |
 | Time (p95) | **5 ms** | <1 ms | 55 ms | 1.3 s |
+
+For BM25, rg and grep, the agent is assumed to read the top 5 files in full. For Kiara, it reads the
+search response.
 
 **What does it cost your machine?** For the 16 MB Kubernetes docs: about 330 MB of memory, or about
 540 MB with the question re-ranker described below. Startup takes about a second.
@@ -490,11 +497,30 @@ telemetry.
 <details>
 <summary><b>Why not just let the agent use grep?</b></summary>
 
-grep matches words, not meaning, and returns whole files ranked by how often the words appear. Ask
-*"How do I record who did what against the API server?"* and grep's top files are the metrics, API
-concepts and authentication pages; the auditing page that answers it isn't in the top 10. Kiara puts
-it first, with the paragraph that explains it. Across 50 questions, the answer is in what grep hands
-the agent 28% of the time, against 90% for Kiara. See [Proof](#proof).
+grep is great when you know the exact word. But it matches text, not meaning, and doesn't rank by
+relevance. Ask *"How do I record who did what against the API server?"* and the files with the most
+matching lines are the metrics, API concepts and authentication pages; the auditing page that answers
+it isn't in the top 10. Kiara puts it first, with the paragraphs that explain it. Across 50 questions,
+the answer page is in grep's top 5 files 28% of the time, against 90% for Kiara's response. See
+[Proof](#proof).
+</details>
+
+<a id="grep-tokens"></a>
+
+<details>
+<summary><b>grep only returns matching lines. Where do all the tokens come from?</b></summary>
+
+From what the agent does next. grep needs a text pattern, not a question, so the agent has to guess
+which words your docs use. It gets unranked matches, opens a file to check, and searches again if it's
+the wrong one. Each result normally stays in its context.
+
+Our ~165,000-token figure is a heavy case: it assumes the agent opens the 5 files with the most
+matching lines and reads them in full. An agent that reads only parts of files uses fewer tokens. It
+also covers a single search, not a whole task, so don't expect your total bill to drop 100×.
+
+For a whole-task comparison, [Zilliz measured coding agents](https://github.com/zilliztech/claude-context/tree/master/evaluation)
+on 30 SWE-bench tasks: about 73,000 tokens with grep only and 44,000 with semantic search added, at the
+same accuracy. That's code rather than docs, and Zilliz makes a search tool too.
 </details>
 
 <details>

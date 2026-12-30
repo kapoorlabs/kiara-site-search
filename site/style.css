@@ -210,6 +210,7 @@ tr.kiara td span.best { background: linear-gradient(var(--hl), var(--hl)) no-rep
 .faq summary::after { content: "+"; font: 400 1.3rem var(--sans); color: var(--accent); }
 .faq details[open] summary::after { content: "−"; }
 .faq details p { color: var(--ink-2); margin: 0 0 18px; max-width: 70ch; }
+#faq-grep-tokens { scroll-margin-top: 140px; }
 
 .foot { padding: 30px 0 48px; border-top: 1px solid var(--rule); font-size: 0.88rem; color: var(--faint); }
 .foot p { margin: 4px 0; }
