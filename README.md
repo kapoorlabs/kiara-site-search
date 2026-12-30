@@ -306,7 +306,7 @@ Turn any folder of Markdown or HTML into a **searchable, readable map** of
 your docs. One command, one file, nothing to host:
 
 ```bash
-npx kiara-viz ./docs
+npx -y -p @kapoorlabs/kiara-site-search kiara-viz ./docs
 # kiara-viz: 42 files, 118 links (docs) → docs-graph.html
 ```
 
@@ -402,7 +402,7 @@ box. Point it at an
 the arrows also show how concepts relate:
 
 ```bash
-npx kiara-viz ./knowledge -o knowledge-map.html --title "Acme knowledge"
+npx -y -p @kapoorlabs/kiara-site-search kiara-viz ./knowledge -o knowledge-map.html --title "Acme knowledge"
 ```
 
 > 💡 Great for documentation reviews: generate the map in CI, attach it as a
@@ -423,7 +423,7 @@ and tools can share it.
 **Turn your docs into an OKF bundle:**
 
 ```bash
-npx kiara-index ./docs --okf knowledge --title "Acme docs"
+npx -y -p @kapoorlabs/kiara-site-search kiara-index ./docs --okf knowledge --title "Acme docs"
 ```
 
 ```text
@@ -442,15 +442,15 @@ HTML pages to Markdown, and keeps every link working.
 agent:
 
 ```bash
-npx kiara-index ./knowledge     # search box for your site
-npx kiara-mcp ./knowledge       # search tool for your agent
+npx -y -p @kapoorlabs/kiara-site-search kiara-index ./knowledge     # search box for your site
+npx -y -p @kapoorlabs/kiara-site-search kiara-mcp ./knowledge       # search tool for your agent
 ```
 
 **See your knowledge as a graph** (details in
 [Visualize your docs](#visualize)):
 
 ```bash
-npx kiara-viz ./knowledge
+npx -y -p @kapoorlabs/kiara-site-search kiara-viz ./knowledge
 ```
 
 Prefer the official OKF tooling? Its reference viewer works too:
@@ -476,8 +476,8 @@ k8s, kubernetes, cluster
 ```
 
 ```bash
-npx kiara-index ./docs --synonyms synonyms.txt
-npx kiara-mcp ./docs --synonyms synonyms.txt
+npx -y -p @kapoorlabs/kiara-site-search kiara-index ./docs --synonyms synonyms.txt
+npx -y -p @kapoorlabs/kiara-site-search kiara-mcp ./docs --synonyms synonyms.txt
 ```
 
 ---
