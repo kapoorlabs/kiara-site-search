@@ -78,8 +78,8 @@ export async function readOkfBundle(dir: string): Promise<OkfBundle> {
 
 /**
  * True when `dir` looks like an OKF bundle: the root `index.md` declares
- * `okf_version`, or the directory has no HTML and every Markdown file that
- * is not reserved (or a README-style file) is a concept.
+ * `okf_version`, or the directory has no HTML or MDX and every Markdown file
+ * that is not reserved (or a README-style file) is a concept.
  */
 export async function detectOkfBundle(dir: string): Promise<boolean> {
   let root: string;
@@ -97,7 +97,7 @@ export async function detectOkfBundle(dir: string): Promise<boolean> {
   }
 
   const warnings: string[] = [];
-  if ((await listFiles(root, root, warnings, /\.html?$/i)).length > 0) return false;
+  if ((await listFiles(root, root, warnings, /\.(?:mdx|html?)$/i)).length > 0) return false;
   let concepts = 0;
   for (const path of await listMarkdown(root, root, warnings)) {
     const basename = (path.split("/").pop() ?? path).toLowerCase();

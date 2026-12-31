@@ -106,6 +106,7 @@ claude mcp add my-docs -- npx -y -p @kapoorlabs/kiara-site-search kiara-mcp /pat
 ## Searching the docs
 Use the `search` tool from the `my-docs` MCP server for any question about the docs.
 Do not grep or read files blindly: search first, then open only the files it returns.
+After you add, edit or delete docs, call `refresh_index` before searching again.
 ```
 
 **3. Ask a question.** For example, *"How do I make Kubernetes restart my container when it stops
@@ -121,13 +122,14 @@ responding?"* The agent calls `search` and gets the top 5 files, each with the p
 ```
 
 That's all. Kiara indexes the folder when the agent starts it (about a second for 1,800 files), so
-there's no build step and nothing to keep in sync.
+there's no build step. When docs change while the agent is running, it calls `refresh_index` to pick up the changes. If a refresh fails, the previous index stays in use.
 
 | Tool | What the agent uses it for |
 | --- | --- |
 | `search` | The top 5 files for a question or keywords, with matching paragraphs and line numbers. Typos and synonyms are handled. |
 | `get_document` | Read one file in full, when the paragraphs aren't enough |
 | `list_documents` | See what's indexed |
+| `refresh_index` | Re-read the docs after files are added, edited or deleted. An OKF bundle written with `--okf-out` is only updated at startup. |
 
 ## Proof
 
@@ -239,7 +241,7 @@ npx kiara-index ./docs -o public/search-index.json --base-url /docs/
 ```
 
 **That's it.** Visitors get instant, keyboard-friendly results (↑ ↓ Enter
-Esc) with highlighted matches. Searches run on their device, so nothing they
+Esc) with highlighted matches. If nothing matches, the box says so. Searches run on their device, so nothing they
 type leaves the page.
 
 <details>
@@ -509,7 +511,7 @@ a folder and it's ready in about a second.
 <details>
 <summary><b>What can it index, and how big?</b></summary>
 
-Markdown (`.md`, `.mdx`, `.markdown`) and HTML, including front matter, in any folder layout. It's
+Markdown (`.md`, `.mdx`, `.markdown`) and HTML, including front matter, in any folder layout. Top-level `import` and `export` blocks in `.mdx` files are left out of the index. It's
 built for documentation-sized collections, from a handful of files to tens of thousands of pages. The
 Kubernetes docs (1,792 files, 16 MB) index in about a second and use about 330 MB of memory. For
 millions of documents, use [kiara-rag](https://github.com/kapoorlabs/kiara-rag).

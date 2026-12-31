@@ -3,12 +3,13 @@
  *
  * Startup takes a docs directory (Markdown/HTML) or an Open Knowledge Format
  * (OKF v0.3) bundle directory — auto-detected — builds an in-memory knowledge
- * graph and search index, and serves three tools over stdio:
+ * graph and search index, and serves four tools over stdio:
  *   - search: top-N files ranked by relevance, each with its best matching
  *     paragraphs and their start lines (whole files only with content: "full")
  *   - list_documents: every document in the graph (path, title, type,
  *     description, paragraphs)
  *   - get_document: the full text of one document
+ *   - refresh_index: re-read the docs from disk and rebuild the index
  *
  * In docs mode the server can also write the docs as an OKF bundle
  * (--okf-out <dir>). Server code never writes to stdout — stdout is the MCP
@@ -83,6 +84,8 @@ interface KiaraIndex {
   readonly bundle: SiteSearchBundleV2;
   readonly ranker: FileRanker;
   readonly semantic: SemanticIndex | null;
+  /** Indexed documents as read from disk (raw, uncapped for summaries). */
+  readonly documents: readonly { readonly path: string; readonly content: string }[];
   /** Root directory of the docs or bundle (raw file reads). */
   readonly docsRoot: string | null;
   /** Char cap applied to file content — both indexed and returned to the LLM. */
@@ -110,8 +113,23 @@ interface McpSearchPayload {
   correctedKeywords?: Record<string, string>;
 }
 
+/** What a refresh changed, compared with the previous index. */
+interface RefreshSummary {
+  documents: number;
+  added: number;
+  updated: number;
+  removed: number;
+}
+
+interface BuildContext {
+  /** Loads the built-in embedder once per server. */
+  readonly loadEmbedder: () => Promise<Embedder | null>;
+  /** The index being replaced, or null at startup. */
+  readonly previous: KiaraIndex | null;
+}
+
 /** Build the knowledge graph + search bundle from the startup options. */
-async function buildIndex(options: KiaraMcpOptions): Promise<KiaraIndex> {
+async function buildIndex(options: KiaraMcpOptions, context: BuildContext): Promise<KiaraIndex> {
   const cwd = options.cwd ?? process.cwd();
   const log = options.log ?? ((message: string) => process.stderr.write(`kiara-mcp: ${message}\n`));
   const okfOut = options.okfOut ? resolve(cwd, options.okfOut) : null;
@@ -126,12 +144,14 @@ async function buildIndex(options: KiaraMcpOptions): Promise<KiaraIndex> {
     if (source.mode === "okf") {
       throw new Error(`--okf-out: "${options.target}" is already an OKF bundle`);
     }
-    const written = await writeOkfBundle(source.documents, okfOut, {
-      sourceDir: source.root,
-      title: source.label,
-    });
-    for (const warning of written.warnings) log(`warning: ${warning}`);
-    log(`wrote OKF bundle: ${written.conceptCount} concepts -> ${written.outDir}`);
+    if (context.previous === null) {
+      const written = await writeOkfBundle(source.documents, okfOut, {
+        sourceDir: source.root,
+        title: source.label,
+      });
+      for (const warning of written.warnings) log(`warning: ${warning}`);
+      log(`wrote OKF bundle: ${written.conceptCount} concepts -> ${written.outDir}`);
+    }
   }
 
   const capped = options.maxFileChars
@@ -153,7 +173,7 @@ async function buildIndex(options: KiaraMcpOptions): Promise<KiaraIndex> {
   });
 
   const bundle = bundleFromGraph(graph, { fields, meta: buildPipelineMetaFrom(options) });
-  const semanticPending = buildSemantic(options, capped, source.root ?? resolve(cwd, options.target), log);
+  const semanticPending = buildSemantic(options, capped, source.root ?? resolve(cwd, options.target), log, context);
   const byPath = new Map(capped.map((doc) => [doc.path, doc]));
   const ranker = createFileRanker(bundle, {
     documents: capped,
@@ -167,6 +187,7 @@ async function buildIndex(options: KiaraMcpOptions): Promise<KiaraIndex> {
     bundle,
     ranker,
     semantic,
+    documents: capped,
     docsRoot: source.root,
     maxFileChars: options.maxFileChars,
     rowPool: options.rowPool,
@@ -178,9 +199,10 @@ async function buildSemantic(
   documents: readonly { readonly path: string; readonly content: string }[],
   root: string,
   log: (message: string) => void,
+  context: BuildContext,
 ): Promise<SemanticIndex | null> {
   if (options.semantic === false) return null;
-  const embed = options.embedder ?? (await loadTransformersEmbedder());
+  const embed = options.embedder ?? (await context.loadEmbedder());
   if (!embed) {
     log("semantic re-ranking off (optional dependency @huggingface/transformers not installed)");
     return null;
@@ -192,6 +214,7 @@ async function buildSemantic(
   const semantic = await createSemanticIndex(documents, {
     embed,
     cacheFile: options.embedder ? null : join(dir, id),
+    seed: context.previous?.semantic?.vectors(),
     log,
   });
   if (options.waitForSemantic) await semantic.whenReady;
@@ -318,7 +341,7 @@ function fileContentFor(index: KiaraIndex, path: string): string {
 /** Strict variant for get_document: fails loudly for unknown documents. */
 function readDocumentContent(index: KiaraIndex, path: string): string {
   if (!hasDocument(index.graph, path)) {
-    throw new Error(`document not found: "${path}" — call list_documents for available paths`);
+    throw new Error(`document not found: "${path}" — call list_documents for available paths, or refresh_index if the file is new`);
   }
   if (index.docsRoot && isInsideDocsRoot(index.docsRoot, path)) {
     const resolved = resolve(index.docsRoot, path);
@@ -429,16 +452,60 @@ function errorResult(error: unknown): CallToolResult {
   };
 }
 
+/** Compare two index snapshots by path, then by content. */
+function summarizeRefresh(
+  before: readonly { readonly path: string; readonly content: string }[],
+  after: readonly { readonly path: string; readonly content: string }[],
+): RefreshSummary {
+  const beforeByPath = new Map(before.map((doc) => [doc.path, doc]));
+  const afterByPath = new Map(after.map((doc) => [doc.path, doc]));
+  let added = 0;
+  let updated = 0;
+  let removed = 0;
+  for (const doc of after) {
+    const previous = beforeByPath.get(doc.path);
+    if (!previous) added++;
+    else if (previous.content !== doc.content) updated++;
+  }
+  for (const doc of before) {
+    if (!afterByPath.has(doc.path)) removed++;
+  }
+  return { documents: after.length, added, updated, removed };
+}
+
 /**
  * Create the MCP server (tools registered, not yet connected). Startup
  * indexing failures throw — the CLI entry maps them to stderr + exit 1.
  */
 export async function createKiaraMcpServer(options: KiaraMcpOptions): Promise<McpServer> {
-  const index = await buildIndex(options);
+  let embedder: Promise<Embedder | null> | undefined;
+  const loadEmbedder = () => (embedder ??= loadTransformersEmbedder());
+  let current = await buildIndex(options, { loadEmbedder, previous: null });
+  let closed = false;
+  let queue: Promise<unknown> = Promise.resolve();
+
+  // Refreshes run one after another, so each one sees every edit made before it was called.
+  const refresh = (): Promise<RefreshSummary> => {
+    const run = queue.then(async () => {
+      const previous = current;
+      const next = await buildIndex(options, { loadEmbedder, previous });
+      if (closed || (next.documents.length === 0 && previous.documents.length > 0)) {
+        next.semantic?.dispose();
+        throw new Error(closed ? "server is closing" : `no documents found in "${options.target}"`);
+      }
+      current = next;
+      previous.semantic?.dispose();
+      return summarizeRefresh(previous.documents, next.documents);
+    });
+    queue = run.catch(() => {});
+    return run;
+  };
+
   const server = new McpServer({ name: "kiara-mcp", version: MCP_SERVER_VERSION });
   const close = server.close.bind(server);
   server.close = async () => {
-    index.semantic?.dispose();
+    closed = true;
+    current.semantic?.dispose();
     await close();
   };
 
@@ -472,7 +539,7 @@ export async function createKiaraMcpServer(options: KiaraMcpOptions): Promise<Mc
     },
     async ({ query, limit, content }) => {
       try {
-        const payload = await runSearch(index, query, limit, content === "full");
+        const payload = await runSearch(current, query, limit, content === "full");
         return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
       } catch (error) {
         return errorResult(error);
@@ -491,7 +558,7 @@ export async function createKiaraMcpServer(options: KiaraMcpOptions): Promise<Mc
     },
     async () => {
       try {
-        const payload = { documents: listDocuments(index.graph) };
+        const payload = { documents: listDocuments(current.graph) };
         return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
       } catch (error) {
         return errorResult(error);
@@ -516,11 +583,29 @@ export async function createKiaraMcpServer(options: KiaraMcpOptions): Promise<Mc
     },
     async ({ path }) => {
       try {
-        const fileContent = readDocumentContent(index, path);
+        const fileContent = readDocumentContent(current, path);
         const payload = { filename: path, fileContent };
         return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
       } catch (error) {
         return errorResult(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "refresh_index",
+    {
+      title: "Refresh the docs index",
+      description:
+        "Re-read the docs from disk and rebuild the search index. Call this after docs were added, edited or " +
+        "deleted, so search and list_documents see the changes. If it fails, the previous index stays in use.",
+      inputSchema: {},
+    },
+    async () => {
+      try {
+        return { content: [{ type: "text", text: JSON.stringify(await refresh(), null, 2) }] };
+      } catch (error) {
+        return errorResult(`refresh failed, still using the previous index: ${errorMessage(error)}`);
       }
     },
   );

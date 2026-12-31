@@ -138,6 +138,12 @@ describe("OKF reader", () => {
     expect(await detectOkfBundle(tempDir({}))).toBe(false);
   });
 
+  it("does not detect a folder with an .mdx file as a bundle", async () => {
+    expect(
+      await detectOkfBundle(tempDir({ "a.md": "---\ntype: Note\n---\nA\n", "b.mdx": "# Plain doc\n" })),
+    ).toBe(false);
+  });
+
   it("turns body links and path fields into graph edges", async () => {
     const bundle = await readOkfBundle(tempDir(FINANCE_BUNDLE));
     const graph = buildGraph(bundle.concepts);
@@ -217,6 +223,15 @@ describe("OKF writer", () => {
   it("strips inline Markdown from generated descriptions but keeps identifiers", () => {
     const plan = planOkfBundle([{ path: "a.md", content: "# A\n\nSet **max_retry_count** via `cfg` and _see_ [docs](b.md).\n" }]);
     expect(plan.files.get("a.md")).toContain("description: Set max_retry_count via cfg and see docs.");
+  });
+
+  it("writes .mdx documents as .md concepts", () => {
+    const plan = planOkfBundle([
+      { path: "guide/setup.mdx", content: "---\ntitle: Setup\n---\n\nInstall it.\n" },
+    ]);
+    expect([...plan.pathMap]).toEqual([["guide/setup.mdx", "guide/setup.md"]]);
+    expect([...plan.files.keys()]).toEqual(["guide/index.md", "guide/setup.md", "index.md"]);
+    expect(plan.files.get("guide/setup.md")).toContain("Install it.");
   });
 
   it("is deterministic", () => {

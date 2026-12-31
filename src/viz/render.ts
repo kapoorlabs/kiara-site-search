@@ -187,7 +187,7 @@ function relationsOf(data: Record<string, unknown> | null): [string, string][] {
 
 /** Link text that is just a file path says nothing about the relationship. */
 function edgeLabelFor(text: string): string {
-  return /^[\w./-]+\.(?:md|markdown|html?)(?:#[\w-]*)?$/i.test(text) || (!/\s/.test(text) && text.includes("/")) ? "links to" : text;
+  return /^[\w./-]+\.(?:mdx?|markdown|html?)(?:#[\w-]*)?$/i.test(text) || (!/\s/.test(text) && text.includes("/")) ? "links to" : text;
 }
 
 const CODE_BLOCK = /<pre><code(?: class="language-([\w+#.-]+)")?>([\s\S]*?)<\/code><\/pre>/g;

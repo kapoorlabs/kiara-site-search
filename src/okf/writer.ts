@@ -178,7 +178,7 @@ function conceptPaths(paths: readonly string[]): Map<string, string> {
 function conceptPath(path: string): string {
   const slash = path.lastIndexOf("/");
   const dir = slash === -1 ? "" : path.slice(0, slash + 1);
-  let stem = path.slice(slash + 1).replace(/\.(md|markdown|html?)$/i, "");
+  let stem = path.slice(slash + 1).replace(/\.(mdx?|markdown|html?)$/i, "");
   stem = RESERVED_RENAMES[stem.toLowerCase()] ?? stem;
   return `${dir}${stem}.md`;
 }

@@ -84,4 +84,26 @@ describe("createSemanticIndex", () => {
     expect(await second.whenReady).toBe(true);
     expect(calls).not.toContain("passage");
   });
+
+  it("reuses seeded vectors and embeds only the changed document", async () => {
+    const first = await createSemanticIndex(docs, { embed: fake, cacheFile: null });
+    expect(await first.whenReady).toBe(true);
+    expect(first.vectors().size).toBe(2);
+
+    const passages: string[] = [];
+    const kinds: ("query" | "passage")[] = [];
+    const counting: Embedder = async (texts, kind) => {
+      kinds.push(kind);
+      if (kind === "passage") passages.push(...texts);
+      return texts.map(letterVector);
+    };
+    const changed = [{ path: "a.md", content: "# Alpha\n\nnew content entirely" }, docs[1]];
+    const second = await createSemanticIndex(changed, { embed: counting, cacheFile: null, seed: first.vectors() });
+    expect(await second.whenReady).toBe(true);
+    expect(kinds).toContain("passage");
+    // Only the changed document's chunk was embedded as a passage.
+    expect(passages).toHaveLength(1);
+    expect(passages[0]).toContain("new content entirely");
+    expect(passages).not.toContain("bbbb");
+  });
 });
