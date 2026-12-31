@@ -9,7 +9,7 @@ open an issue first so we can agree on the shape before you write the code.
 
 ## Set up
 
-You need Node 20 or newer.
+You need Node 22 or newer.
 
 ```bash
 git clone https://github.com/kapoorlabs/kiara-site-search

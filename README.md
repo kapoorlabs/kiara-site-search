@@ -43,7 +43,7 @@ It runs on your machine: no API keys, no account, and your docs never leave your
 
 ## Get started
 
-You need Node 20 or later and a folder of `.md`, `.mdx` or `.html` files.
+You need Node 22 or later and a folder of `.md`, `.mdx` or `.html` files.
 
 **1. Add Kiara to your agent.** Replace `/path/to/docs` with your docs folder.
 
