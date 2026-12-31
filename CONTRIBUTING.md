@@ -47,7 +47,7 @@ Try your change by hand:
 Run the same checks as CI:
 
 ```bash
-npm run typecheck && npm test && npm run build
+npm run typecheck && npm run build && npm test
 ```
 
 Also run these for the matching kind of change:

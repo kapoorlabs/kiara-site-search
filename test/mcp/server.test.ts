@@ -7,6 +7,10 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { createKiaraMcpServer, MCP_SERVER_VERSION } from "../../src/mcp/server.js";
 
+const packageVersion = (
+  JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }
+).version;
+
 const PAYMENTS_MD = `---
 title: Payments Guide
 ---
@@ -65,14 +69,38 @@ function parsePayload(result: CallToolResult): any {
 }
 
 describe("kiara mcp server", () => {
-  it("reports the server version", () => {
-    expect(MCP_SERVER_VERSION).toBe("0.7.0");
+  it("reports the package version", async () => {
+    expect(MCP_SERVER_VERSION).toBe(packageVersion);
+    const client = await connectServer(makeDocsRoot());
+    expect(client.getServerVersion()).toMatchObject({ name: "kiara-mcp", version: packageVersion });
+    await client.close();
   });
 
   it("throws for a missing target", async () => {
     await expect(createKiaraMcpServer({ target: "./no-such-dir" })).rejects.toThrow(
       /target not found/,
     );
+  });
+
+  it("excludes paths relative to the docs directory along with the export directory", async () => {
+    const docs = makeDocsRoot();
+    mkdirSync(join(docs, "drafts"));
+    writeFileSync(join(docs, "drafts", "draft.md"), "# A draft\n\nReference material.\n");
+    mkdirSync(join(docs, "generated"));
+    writeFileSync(join(docs, "generated", "index.md"), "---\nx-kiara-generated: true\n---\n");
+    writeFileSync(join(docs, "generated", "previous.md"), "# Previous export\n\nReference material.\n");
+    const client = await connectServer("docs", {
+      exclude: ["drafts", "./shipping.md"],
+      okfOut: "docs/generated",
+    });
+
+    try {
+      const result = await client.callTool({ name: "list_documents", arguments: {} });
+      expect(parsePayload(result as CallToolResult).documents.map((doc: { path: string }) => doc.path))
+        .toEqual(["payments.md"]);
+    } finally {
+      await client.close();
+    }
   });
 
   it("indexes a docs directory and answers searches", async () => {

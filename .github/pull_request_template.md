@@ -4,7 +4,7 @@
 
 ## How I checked it
 
-- [ ] `npm run typecheck && npm test && npm run build` pass
+- [ ] `npm run typecheck && npm run build && npm test` pass
 - [ ] Added or updated tests
 - [ ] Search or MCP change: before/after `npm run bench` tables below
 - [ ] UI change: screenshots at desktop and phone width, keyboard works, no console errors

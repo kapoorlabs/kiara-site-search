@@ -30,6 +30,9 @@ jobs:
       - name: Build demo data
         run: node scripts/site-data.mjs --keep-bench
       - run: npm run site:build
+        env:
+          # GoatCounter site code. Visit counting is off when the variable is not set.
+          VITE_GOATCOUNTER_CODE: ${{ vars.GOATCOUNTER_CODE }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site-dist

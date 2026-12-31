@@ -27,9 +27,14 @@ export const LEGACY_OKF_MESSAGE =
 
 export async function loadKnowledgeSource(
   target: string,
-  options: { readonly cwd?: string; readonly exclude?: readonly string[] } = {},
+  options: {
+    readonly cwd?: string;
+    readonly exclude?: readonly string[];
+    readonly excludeFromRoot?: readonly string[];
+  } = {},
 ): Promise<KnowledgeSource> {
-  const root = resolve(options.cwd ?? process.cwd(), target);
+  const cwd = options.cwd ?? process.cwd();
+  const root = resolve(cwd, target);
   if (!existsSync(root)) {
     throw new Error(`target not found: "${target}" — pass a docs directory or an OKF bundle directory`);
   }
@@ -46,12 +51,20 @@ export async function loadKnowledgeSource(
       documents: bundle.concepts.map(({ path, content }) => ({ path, content })),
       meta: bundle.meta,
       label: bundle.meta.title ?? (basename(root) || "knowledge"),
-      warnings: bundle.warnings,
+      warnings: options.excludeFromRoot?.length
+        ? [...bundle.warnings, "--exclude has no effect on an OKF bundle"]
+        : bundle.warnings,
     };
   }
 
+  const warnings = (options.excludeFromRoot ?? [])
+    .filter((path) => !existsSync(resolve(root, path)))
+    .map((path) => `--exclude "${path}" does not exist under ${target}`);
   const documents = await loadSiteDocuments(root, undefined, {
-    exclude: (options.exclude ?? []).map((path) => resolve(options.cwd ?? process.cwd(), path)),
+    exclude: [
+      ...(options.exclude ?? []).map((path) => resolve(cwd, path)),
+      ...(options.excludeFromRoot ?? []).map((path) => resolve(root, path)),
+    ],
   });
-  return { mode: "docs", root, documents, label: basename(root) || "docs", warnings: [] };
+  return { mode: "docs", root, documents, label: basename(root) || "docs", warnings };
 }

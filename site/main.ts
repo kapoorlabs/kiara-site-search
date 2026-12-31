@@ -1,6 +1,9 @@
 import type { SearchReply, GrepHit, KiaraHit, ResultMap } from "./worker.ts";
 import { createGraph, type GraphView } from "../src/viz/client/graph.js";
 import { buildModel } from "../src/viz/client/model.js";
+import { DEMO_MAP_PREFIX, type DemoMapSnapshot } from "../src/viz/client/demo-map.js";
+import { marked } from "marked";
+import { startAnalytics } from "./analytics.js";
 
 interface Query { id: string; question: string; keywords: string; relevant: Record<string, number> }
 interface Corpus { commit: string; files: number; bytes: number; docs: { path: string; content: string }[]; queries: Query[] }
@@ -11,6 +14,13 @@ const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySe
 const BASE = import.meta.env.BASE_URL;
 const fmt = new Intl.NumberFormat("en-US");
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+const track = startAnalytics(import.meta.env.VITE_GOATCOUNTER_CODE);
+$("#analytics-note").hidden = !track;
+document.addEventListener("click", (e) => {
+  const el = (e.target as HTMLElement).closest<HTMLElement>("[data-track]");
+  if (el) track?.(el.dataset.track!);
+});
 
 /* ---------- copy buttons + tabs ---------- */
 document.addEventListener("click", async (e) => {
@@ -119,12 +129,18 @@ $("#chips").addEventListener("click", (e) => {
   const chip = (e.target as HTMLElement).closest<HTMLButtonElement>(".chip");
   if (!chip) return;
   input.value = chip.dataset.q!;
+  track?.("search-example");
   search(input.value);
 });
-$("#ask").addEventListener("submit", (e) => { e.preventDefault(); search(input.value); });
+$("#ask").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (ready && input.value.trim()) track?.("search-own");
+  search(input.value);
+});
 
 function search(text: string) {
   if (!ready || !text.trim()) return;
+  $<HTMLButtonElement>("#map-fullscreen").disabled = true;
   for (const c of document.querySelectorAll<HTMLButtonElement>(".chip")) c.setAttribute("aria-pressed", String(c.dataset.q === text));
   const url = new URL(location.href);
   url.searchParams.set("q", text);
@@ -304,12 +320,66 @@ const SVG_MAP = `<svg class="rmap" role="group" aria-label="Kiara's results and 
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const groupColour = new Map<string, number>();
 let mapView: GraphView | null = null;
+let currentMap: SearchReply | null = null;
+
+$<HTMLButtonElement>("#map-fullscreen").addEventListener("click", () => {
+  if (!currentMap || !corpus) return;
+  const message = $("#map-fullscreen-status");
+  message.textContent = "";
+  const contents = new Map(corpus.docs.map((doc) => [doc.path, doc.content]));
+  const nodes: DemoMapSnapshot["nodes"] = [];
+  for (const node of currentMap.map.nodes) {
+    const content = contents.get(node.id);
+    if (content === undefined) {
+      message.textContent = "Could not open the viewer: a mapped document is missing.";
+      return;
+    }
+    nodes.push({
+      ...node,
+      html: marked.parse(content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ""), { async: false }),
+    });
+  }
+  const snapshot: DemoMapSnapshot = {
+    version: 1,
+    createdAt: Date.now(),
+    query: currentMap.query,
+    matches: currentMap.kiara.hits.map((hit) => hit.path),
+    search: currentMap.map.search,
+    nodes,
+    edges: currentMap.map.edges,
+  };
+  let key = "";
+  let stored = false;
+  try {
+    const id = crypto.randomUUID();
+    key = DEMO_MAP_PREFIX + id;
+    sessionStorage.setItem(key, JSON.stringify(snapshot));
+    stored = true;
+    const url = new URL(`${BASE}viz/k8s-concepts.html`, location.href);
+    url.searchParams.set("theme", "light");
+    url.searchParams.set("results", id);
+    // The new tab receives a copy of sessionStorage at creation; then sever its opener.
+    const viewer = window.open(url.href, "_blank");
+    if (!viewer) throw new Error("The browser blocked the viewer window.");
+    viewer.opener = null;
+  } catch (error) {
+    console.error("Could not open the search map:", error);
+    message.textContent = "Could not open the viewer. Check browser storage and pop-up permissions, then try again.";
+  } finally {
+    if (stored) {
+      try { sessionStorage.removeItem(key); } catch (error) { console.warn("Could not clear the temporary search map:", error); }
+    }
+  }
+});
 
 const k8sUrl = (path: string) =>
   `https://kubernetes.io/docs/${path.replace(/\.md$/, "").replace(/(^|\/)_index$/, "")}/`.replace(/\/+$/, "/");
 
 function renderMap(r: SearchReply) {
   mapView?.pause();
+  currentMap = r;
+  $<HTMLButtonElement>("#map-fullscreen").disabled = r.kiara.hits.length === 0;
+  $("#map-fullscreen-status").textContent = "";
   const frame = $("#map-frame");
   frame.querySelector("svg")?.remove();
   const ranked = new Map(r.kiara.hits.map((h, i) => [h.path, i + 1]));

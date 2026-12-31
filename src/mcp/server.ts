@@ -36,9 +36,10 @@ import { createFileRanker, type FileRanker } from "../ranker.js";
 import { fuseScores, isQuestionLike } from "../fusion.js";
 import { createSemanticIndex, defaultSemanticCacheDir, loadTransformersEmbedder, type Embedder, type SemanticIndex } from "../semantic.js";
 import type { FieldSpec, SiteSearchBundleV2 } from "../types.js";
+import { VERSION } from "../version.js";
 
 /** Server version reported during the MCP initialize handshake. */
-export const MCP_SERVER_VERSION = "0.7.0";
+export const MCP_SERVER_VERSION: string = VERSION;
 
 export interface KiaraMcpOptions {
   /** Docs directory (docs mode) or an OKF v0.3 bundle directory (OKF mode). */
@@ -56,6 +57,8 @@ export interface KiaraMcpOptions {
   readonly graphDepth?: GraphDepth;
   /** Prefix for page URLs, e.g. "/docs/" (docs mode). */
   readonly baseUrl?: string;
+  /** Files or folders to skip, relative to the docs directory (docs mode). */
+  readonly exclude?: readonly string[];
   /** Extra structured front-matter fields (docs mode). */
   readonly fields?: readonly FieldSpec[];
   /** Write the docs as an OKF bundle to this directory (docs mode; default: off). */
@@ -84,7 +87,7 @@ interface KiaraIndex {
   readonly bundle: SiteSearchBundleV2;
   readonly ranker: FileRanker;
   readonly semantic: SemanticIndex | null;
-  /** Indexed documents as read from disk (raw, uncapped for summaries). */
+  /** Indexed documents, after `maxFileChars` is applied and MDX import and export blocks are blanked. */
   readonly documents: readonly { readonly path: string; readonly content: string }[];
   /** Root directory of the docs or bundle (raw file reads). */
   readonly docsRoot: string | null;
@@ -136,6 +139,7 @@ async function buildIndex(options: KiaraMcpOptions, context: BuildContext): Prom
   const source = await loadKnowledgeSource(options.target, {
     cwd,
     ...(okfOut ? { exclude: [okfOut] } : {}),
+    excludeFromRoot: options.exclude,
   });
   for (const warning of source.warnings) log(`warning: ${warning}`);
   const fields: readonly FieldSpec[] = options.fields ?? [];

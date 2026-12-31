@@ -10,6 +10,7 @@ import { parseSynonymFile, DEFAULT_SYNONYM_GROUPS } from "./pipeline/synonyms.js
 import { RAW_MARKER, buildPipelineMeta } from "./pipeline/normalize.js";
 import type { FieldSpec } from "./types.js";
 import type { SynonymGroup } from "./pipeline/synonyms.js";
+import { VERSION } from "./version.js";
 
 const USAGE = `kiara-index — build a Kiara search bundle from a docs directory or an OKF bundle
 
@@ -21,6 +22,7 @@ Usage:
 
 Options:
   -o, --out <file>        Output bundle path (default: search-index.json)
+      --exclude <path>    Skip a file or folder relative to the docs directory (repeatable)
       --okf [dir]         Also write the docs as an OKF bundle directory
                           (default dir: knowledge)
       --title <text>      OKF bundle title (default: the docs directory name)
@@ -31,12 +33,14 @@ Options:
       --no-normalize      Index raw tokens: skip stop-word removal, stemming and synonyms
       --field name:type   Extra structured field from front matter; type is
                           text | number | boolean (repeatable)
+  -v, --version           Print the version
   -h, --help              Show this help
 `;
 
 interface CliOptions {
   dir: string;
   out: string;
+  exclude: string[];
   okf: string | null;
   title: string | null;
   baseUrl: string;
@@ -51,6 +55,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
   const options: CliOptions = {
     dir: "",
     out: "search-index.json",
+    exclude: [],
     okf: null,
     title: null,
     baseUrl: "",
@@ -65,8 +70,15 @@ function parseArgs(argv: readonly string[]): CliOptions {
     if (arg === "-h" || arg === "--help") {
       process.stdout.write(USAGE);
       process.exit(0);
+    } else if (arg === "-v" || arg === "--version") {
+      process.stdout.write(`${VERSION}\n`);
+      process.exit(0);
     } else if (arg === "-o" || arg === "--out") {
       options.out = argv[++i] ?? fail("Missing value for --out");
+    } else if (arg === "--exclude") {
+      const path = argv[++i];
+      if (!path || path.startsWith("-")) fail("Missing value for --exclude");
+      options.exclude.push(path);
     } else if (arg === "--okf") {
       const next = argv[i + 1];
       // `--okf <dir> <docs>`: a value only when another positional follows,
@@ -139,7 +151,10 @@ try {
     ? readLexiconFile(options.synonymsFile, "synonyms", parseSynonymFile)
     : DEFAULT_SYNONYM_GROUPS;
 
-  const source = await loadKnowledgeSource(options.dir, options.okf ? { exclude: [options.okf] } : {});
+  const source = await loadKnowledgeSource(options.dir, {
+    exclude: options.okf ? [options.okf] : [],
+    excludeFromRoot: options.exclude,
+  });
   for (const warning of source.warnings) process.stderr.write(`kiara-index: warning: ${warning}\n`);
   if (options.okf && source.mode === "okf") {
     fail(`--okf: "${options.dir}" is already an OKF bundle`);

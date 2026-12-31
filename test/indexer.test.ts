@@ -119,6 +119,20 @@ describe("html helpers", () => {
     expect(htmlToText(html)).toBe("Hi Body");
   });
 });
+describe("mdx", () => {
+  it("loads .mdx files and builds extensionless urls", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "kiara-mdx-"));
+    try {
+      writeFileSync(join(dir, "install.mdx"), "# Install\n\nRun the frobnicator.\n");
+      const documents = await loadSiteDocuments(dir);
+      expect(documents.map((document) => document.path)).toEqual(["install.mdx"]);
+      const bundle = indexDocuments(documents);
+      expect(bundle.rows[0].url).toBe("install");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("mdx loading", () => {
   it("loadSiteDocuments reads .mdx files and blanks top-level imports, keeping line count", async () => {

@@ -17,6 +17,7 @@ export interface KiaraHit { path: string; title?: string; passages: { text: stri
 export interface ResultMap {
   nodes: { id: string; title: string; group: string }[];
   edges: { from: string; to: string }[];
+  search: SiteSearchBundleV2;
 }
 export interface SearchReply {
   type: "result";
@@ -115,12 +116,14 @@ const MAP_CONTEXT = 10;  // linked pages drawn around the results (the most-link
 function resultMap(hits: KiaraHit[]): ResultMap {
   // withNeighbours yields the results first, then neighbours by how many results they link with.
   const shown = new Set([...withNeighbours(links, hits.map((h) => h.path))].slice(0, hits.length + MAP_CONTEXT));
+  const graph = buildGraph(docs.filter((doc) => shown.has(doc.path)), { graphDepth: "section", rootLabel: "Kubernetes search results" });
   return {
     nodes: [...shown].map((id) => {
       const n = links.byId.get(id)!;
       return { id, title: n.title, group: n.group };
     }),
     edges: links.edges.filter((e) => shown.has(e.from) && shown.has(e.to)).map((e) => ({ from: e.from, to: e.to })),
+    search: bundleFromGraph(graph, { meta: buildPipelineMeta(DEFAULT_STOPWORDS, DEFAULT_SYNONYM_GROUPS) }) as SiteSearchBundleV2,
   };
 }
 

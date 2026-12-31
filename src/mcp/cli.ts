@@ -2,6 +2,7 @@
 import type { FieldSpec } from "../types.js";
 import type { GraphDepth } from "../graph/builder.js";
 import { startMcpServer, type KiaraMcpOptions } from "./server.js";
+import { VERSION } from "../version.js";
 
 const USAGE = `kiara-mcp — local MCP server exposing Kiara knowledge-graph search over stdio
 
@@ -19,6 +20,7 @@ Options:
                        synonyms
   --graph-depth <d>    Deepest graph node: section | paragraph (default: section)
   --base-url <prefix>  Prefix for page URLs, e.g. "/docs/" (docs mode)
+  --exclude <path>     Skip a file or folder relative to the docs directory (repeatable)
   --field name:type    Extra structured field from front matter; type is
                        text | number | boolean (repeatable)
   --okf-out <dir>      Also write the docs as an OKF bundle directory (docs mode)
@@ -28,6 +30,7 @@ Options:
   --no-semantic        Lexical only: skip local embedding re-rank of questions
   --semantic-cache <d> Directory for cached chunk vectors (default ~/.cache/kiara-mcp)
   --wait-semantic      Embed all docs before serving (default: background)
+  -v, --version        Print the version
   -h, --help           Show this help
 
 Tools exposed to the MCP client:
@@ -49,6 +52,7 @@ interface ParsedMcpArgs {
   normalize: boolean;
   graphDepth: GraphDepth;
   baseUrl: string;
+  exclude: string[];
   fields: FieldSpec[];
   okfOut: string | null;
   maxFileChars?: number;
@@ -67,6 +71,7 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
     normalize: true,
     graphDepth: "section",
     baseUrl: "",
+    exclude: [],
     fields: [],
     okfOut: null,
     semantic: true,
@@ -77,6 +82,9 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
     const arg = argv[i];
     if (arg === "-h" || arg === "--help") {
       options.help = true;
+    } else if (arg === "-v" || arg === "--version") {
+      process.stdout.write(`${VERSION}\n`);
+      process.exit(0);
     } else if (arg === "--stopwords") {
       options.stopwordsFile = argv[++i] ?? fail("Missing value for --stopwords");
     } else if (arg === "--synonyms") {
@@ -91,6 +99,10 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
       options.graphDepth = value as GraphDepth;
     } else if (arg === "--base-url") {
       options.baseUrl = argv[++i] ?? fail("Missing value for --base-url");
+    } else if (arg === "--exclude") {
+      const path = argv[++i];
+      if (!path || path.startsWith("-")) fail("Missing value for --exclude");
+      options.exclude.push(path);
     } else if (arg === "--field") {
       const raw = argv[++i] ?? fail("Missing value for --field");
       const [name, type = "text"] = raw.split(":");

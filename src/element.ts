@@ -1,5 +1,5 @@
 import { createSiteSearch } from "./searcher.js";
-import { escapeHtml, renderResults } from "./element-view.js";
+import { renderResults } from "./element-view.js";
 import type { SiteSearch, SiteSearchBundle, SiteSearchResult } from "./types.js";
 
 export const KIARA_SEARCH_TAG = "kiara-search";

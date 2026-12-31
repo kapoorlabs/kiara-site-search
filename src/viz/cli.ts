@@ -4,6 +4,7 @@ import { mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { loadKnowledgeSource } from "../okf/source.js";
 import { buildVizData, fileImageLoader, renderVizPage } from "./render.js";
+import { VERSION } from "../version.js";
 
 const USAGE = `kiara-viz — see your docs as an interactive graph
 
@@ -20,9 +21,11 @@ clicking a file opens it rendered — images, code, callouts and Mermaid
 diagrams included. Press ✕ or Esc to return to the map.
 
 Options:
-  -o, --out <file>   Output HTML file (default: docs-graph.html)
-      --title <text> Page title (default: the bundle title or directory name)
-  -h, --help         Show this help
+  -o, --out <file>     Output HTML file (default: docs-graph.html)
+      --exclude <path> Skip a file or folder relative to the docs directory (repeatable)
+      --title <text>   Page title (default: the bundle title or directory name)
+  -v, --version        Print the version
+  -h, --help           Show this help
 `;
 
 function fail(message: string): never {
@@ -33,18 +36,26 @@ function fail(message: string): never {
 interface CliOptions {
   dir: string;
   out: string;
+  exclude: string[];
   title: string | null;
 }
 
 function parseArgs(argv: readonly string[]): CliOptions {
-  const options: CliOptions = { dir: "", out: "docs-graph.html", title: null };
+  const options: CliOptions = { dir: "", out: "docs-graph.html", exclude: [], title: null };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "-h" || arg === "--help") {
       process.stdout.write(USAGE);
       process.exit(0);
+    } else if (arg === "-v" || arg === "--version") {
+      process.stdout.write(`${VERSION}\n`);
+      process.exit(0);
     } else if (arg === "-o" || arg === "--out") {
       options.out = argv[++i] ?? fail("Missing value for --out");
+    } else if (arg === "--exclude") {
+      const path = argv[++i];
+      if (!path || path.startsWith("-")) fail("Missing value for --exclude");
+      options.exclude.push(path);
     } else if (arg === "--title") {
       options.title = argv[++i] ?? fail("Missing value for --title");
     } else if (arg.startsWith("-")) {
@@ -109,7 +120,7 @@ async function main(): Promise<void> {
   const out = resolve(options.out);
   let source;
   try {
-    source = await loadKnowledgeSource(options.dir, { exclude: [out] });
+    source = await loadKnowledgeSource(options.dir, { exclude: [out], excludeFromRoot: options.exclude });
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
   }
