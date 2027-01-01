@@ -1,0 +1,41 @@
+name: Bug report
+description: Report a problem you can reproduce.
+body:
+- type: markdown
+  attributes:
+    value: This issue will be public. Use made-up examples and remove credentials, private documents and identifying details.
+- type: textarea
+  id: steps
+  attributes:
+    label: Steps to reproduce
+    description: What command did you run? Include a small example if possible.
+  validations:
+    required: true
+- type: textarea
+  id: expected
+  attributes:
+    label: Expected behavior
+    description: What did you expect to happen?
+  validations:
+    required: true
+- type: textarea
+  id: actual
+  attributes:
+    label: Actual behavior
+    description: What happened instead? Include any relevant error message.
+  validations:
+    required: true
+- type: textarea
+  id: environment
+  attributes:
+    label: Environment
+    description: Include your Kiara version, Node version (node -v) and operating system.
+  validations:
+    required: true
+- type: textarea
+  id: search
+  attributes:
+    label: Search example (optional)
+    description: For ranking issues, give a sample query and the document you expected to rank first.
+  validations:
+    required: false
