@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { optionValue } from "../option-value.js";
 import type { FieldSpec } from "../types.js";
 import type { GraphDepth } from "../graph/builder.js";
 import { startMcpServer, type KiaraMcpOptions } from "./server.js";
@@ -85,41 +86,41 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
       process.stdout.write(`${VERSION}\n`);
       process.exit(0);
     } else if (arg === "--stopwords") {
-      options.stopwordsFile = argv[++i] ?? fail("Missing value for --stopwords");
+      options.stopwordsFile = optionValue(argv[++i], "--stopwords", fail);
     } else if (arg === "--synonyms") {
-      options.synonymsFile = argv[++i] ?? fail("Missing value for --synonyms");
+      options.synonymsFile = optionValue(argv[++i], "--synonyms", fail);
     } else if (arg === "--no-normalize") {
       options.normalize = false;
     } else if (arg === "--graph-depth") {
-      const value = argv[++i] ?? fail("Missing value for --graph-depth");
+      const value = optionValue(argv[++i], "--graph-depth", fail);
       if (value !== "paragraph" && value !== "section") {
         fail(`Invalid --graph-depth "${value}" (expected paragraph|section)`);
       }
       options.graphDepth = value as GraphDepth;
     } else if (arg === "--base-url") {
-      options.baseUrl = argv[++i] ?? fail("Missing value for --base-url");
+      options.baseUrl = optionValue(argv[++i], "--base-url", fail);
     } else if (arg === "--exclude") {
       const path = argv[++i];
       if (!path || path.startsWith("-")) fail("Missing value for --exclude");
       options.exclude.push(path);
     } else if (arg === "--field") {
-      const raw = argv[++i] ?? fail("Missing value for --field");
+      const raw = optionValue(argv[++i], "--field", fail);
       const [name, type = "text"] = raw.split(":");
       if (!name || !["text", "number", "boolean"].includes(type)) {
         fail(`Invalid --field "${raw}" (expected name:text|number|boolean)`);
       }
       options.fields = [...options.fields, { name, type: type as FieldSpec["type"] }];
     } else if (arg === "--okf-out") {
-      options.okfOut = argv[++i] ?? fail("Missing value for --okf-out");
+      options.okfOut = optionValue(argv[++i], "--okf-out", fail);
     } else if (arg === "--max-file-chars") {
-      const raw = argv[++i] ?? fail("Missing value for --max-file-chars");
+      const raw = optionValue(argv[++i], "--max-file-chars", fail);
       const value = Number(raw);
       if (!Number.isInteger(value) || value <= 0) {
         fail(`Invalid --max-file-chars "${raw}" (expected a positive integer)`);
       }
       options.maxFileChars = value;
     } else if (arg === "--row-pool") {
-      const raw = argv[++i] ?? fail("Missing value for --row-pool");
+      const raw = optionValue(argv[++i], "--row-pool", fail);
       const value = Number(raw);
       if (!Number.isInteger(value) || value <= 0) {
         fail(`Invalid --row-pool "${raw}" (expected a positive integer)`);
@@ -128,7 +129,7 @@ function parseArgs(argv: readonly string[]): ParsedMcpArgs {
     } else if (arg === "--no-semantic") {
       options.semantic = false;
     } else if (arg === "--semantic-cache") {
-      options.semanticCacheDir = argv[++i] ?? fail("Missing value for --semantic-cache");
+      options.semanticCacheDir = optionValue(argv[++i], "--semantic-cache", fail);
     } else if (arg === "--wait-semantic") {
       options.waitForSemantic = true;
     } else if (arg.startsWith("-")) {

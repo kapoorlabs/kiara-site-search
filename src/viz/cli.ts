@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { optionValue } from "../option-value.js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -51,13 +52,13 @@ function parseArgs(argv: readonly string[]): CliOptions {
       process.stdout.write(`${VERSION}\n`);
       process.exit(0);
     } else if (arg === "-o" || arg === "--out") {
-      options.out = argv[++i] ?? fail("Missing value for --out");
+      options.out = optionValue(argv[++i], "--out", fail);
     } else if (arg === "--exclude") {
       const path = argv[++i];
       if (!path || path.startsWith("-")) fail("Missing value for --exclude");
       options.exclude.push(path);
     } else if (arg === "--title") {
-      options.title = argv[++i] ?? fail("Missing value for --title");
+      options.title = optionValue(argv[++i], "--title", fail);
     } else if (arg.startsWith("-")) {
       fail(`Unknown option "${arg}"`);
     } else if (!options.dir) {

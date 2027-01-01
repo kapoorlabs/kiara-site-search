@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { optionValue } from "./option-value.js";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { loadKnowledgeSource } from "./okf/source.js";
@@ -74,7 +75,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
       process.stdout.write(`${VERSION}\n`);
       process.exit(0);
     } else if (arg === "-o" || arg === "--out") {
-      options.out = argv[++i] ?? fail("Missing value for --out");
+      options.out = optionValue(argv[++i], "--out", fail);
     } else if (arg === "--exclude") {
       const path = argv[++i];
       if (!path || path.startsWith("-")) fail("Missing value for --exclude");
@@ -88,15 +89,15 @@ function parseArgs(argv: readonly string[]): CliOptions {
       options.okf = takesValue ? next : "knowledge";
       if (takesValue) i++;
     } else if (arg === "--title") {
-      options.title = argv[++i] ?? fail("Missing value for --title");
+      options.title = optionValue(argv[++i], "--title", fail);
     } else if (arg === "--base-url") {
-      options.baseUrl = argv[++i] ?? fail("Missing value for --base-url");
+      options.baseUrl = optionValue(argv[++i], "--base-url", fail);
     } else if (arg === "--stopwords") {
-      options.stopwordsFile = argv[++i] ?? fail("Missing value for --stopwords");
+      options.stopwordsFile = optionValue(argv[++i], "--stopwords", fail);
     } else if (arg === "--synonyms") {
-      options.synonymsFile = argv[++i] ?? fail("Missing value for --synonyms");
+      options.synonymsFile = optionValue(argv[++i], "--synonyms", fail);
     } else if (arg === "--graph-depth") {
-      const value = argv[++i] ?? fail("Missing value for --graph-depth");
+      const value = optionValue(argv[++i], "--graph-depth", fail);
       if (value !== "paragraph" && value !== "section") {
         fail(`Invalid --graph-depth "${value}" (expected paragraph|section)`);
       }
@@ -104,7 +105,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
     } else if (arg === "--no-normalize") {
       options.normalize = false;
     } else if (arg === "--field") {
-      const raw = argv[++i] ?? fail("Missing value for --field");
+      const raw = optionValue(argv[++i], "--field", fail);
       const [name, type = "text"] = raw.split(":");
       if (!name || !["text", "number", "boolean"].includes(type)) {
         fail(`Invalid --field "${raw}" (expected name:text|number|boolean)`);

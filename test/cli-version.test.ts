@@ -51,6 +51,26 @@ describe("bundled CLIs", () => {
     expect(result.stderr).toContain("Missing value for --exclude");
   });
 
+  it.each([
+    ["kiara-index", "--out", "-h"],
+    ["kiara-mcp", "--row-pool", "--version"],
+    ["kiara-viz", "--title", "--version"],
+  ])("%s rejects a flag in place of %s", (cli, flag, next) => {
+    const result = spawnSync(process.execPath, [join(tmp, "bin", cli + ".js"), "docs", flag, next], { encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Missing value for " + flag);
+  });
+
+  it.each([
+    ["kiara-index", "--title", "Guide"],
+    ["kiara-mcp", "--row-pool", "12"],
+    ["kiara-viz", "--title", "Guide"],
+  ])("%s accepts a value before --version", (cli, flag, value) => {
+    const result = spawnSync(process.execPath, [join(tmp, "bin", cli + ".js"), flag, value, "--version"], { encoding: "utf8" });
+    expect(result.status).toBe(0);
+    expect(result.stdout.trim()).toBe(VERSION);
+  });
+
   it("excludes relative paths and warns for missing paths and OKF input", () => {
     const docs = join(tmp, "docs");
     mkdirSync(docs);
