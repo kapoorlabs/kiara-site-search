@@ -111,6 +111,7 @@ describe("kiara mcp server", () => {
     expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
       "get_document",
       "list_documents",
+      "refresh_index",
       "search",
     ]);
 
@@ -329,5 +330,126 @@ describe("kiara mcp server", () => {
     await expect(createKiaraMcpServer({ target: join(root!, "docs", "payments.md") })).rejects.toThrow(
       /unsupported target/,
     );
+  });
+
+  it("picks up added, edited and deleted documents on refresh", async () => {
+    const docs = makeDocsRoot();
+    const client = await connectServer(docs);
+
+    writeFileSync(join(docs, "fresh.md"), "# Fresh Topic\n\nA uniqrefreshtoken paragraph.\n");
+    writeFileSync(
+      join(docs, "payments.md"),
+      PAYMENTS_MD + "\nRefunds now support instant transfers.\n",
+    );
+    rmSync(join(docs, "shipping.md"));
+
+    const before = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "uniqrefreshtoken" } })) as CallToolResult,
+    );
+    expect(before.results.find((hit: any) => hit.filename === "fresh.md")).toBeUndefined();
+
+    const refreshed = parsePayload((await client.callTool({ name: "refresh_index", arguments: {} })) as CallToolResult);
+    expect(refreshed).toEqual({ documents: 2, added: 1, updated: 1, removed: 1 });
+
+    const after = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "uniqrefreshtoken" } })) as CallToolResult,
+    );
+    expect(after.results.find((hit: any) => hit.filename === "fresh.md")).toBeDefined();
+    const edited = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "instant transfers" } })) as CallToolResult,
+    );
+    expect(edited.results.find((hit: any) => hit.filename === "payments.md")).toBeDefined();
+
+    const listed = parsePayload((await client.callTool({ name: "list_documents", arguments: {} })) as CallToolResult);
+    const paths = listed.documents.map((doc: any) => doc.path);
+    expect(paths).toContain("fresh.md");
+    expect(paths).not.toContain("shipping.md");
+  });
+
+  it("keeps the old index when the docs folder disappears", async () => {
+    const docs = makeDocsRoot();
+    const client = await connectServer(docs);
+    rmSync(docs, { recursive: true, force: true });
+
+    const refreshed = (await client.callTool({ name: "refresh_index", arguments: {} })) as CallToolResult;
+    expect(refreshed.isError).toBe(true);
+    expect((refreshed.content?.[0] as any).text).toContain("still using the previous index");
+
+    const search = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "credit card" } })) as CallToolResult,
+    );
+    expect(search.results[0].filename).toBe("payments.md");
+  });
+
+  it("keeps the old index when the docs folder is emptied", async () => {
+    const docs = makeDocsRoot();
+    const client = await connectServer(docs);
+    rmSync(join(docs, "payments.md"));
+    rmSync(join(docs, "shipping.md"));
+
+    const refreshed = (await client.callTool({ name: "refresh_index", arguments: {} })) as CallToolResult;
+    expect(refreshed.isError).toBe(true);
+    expect((refreshed.content?.[0] as any).text).toContain("still using the previous index");
+
+    const search = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "credit card" } })) as CallToolResult,
+    );
+    expect(search.results[0].filename).toBe("payments.md");
+  });
+
+  it("serves two concurrent refreshes", async () => {
+    const docs = makeDocsRoot();
+    const client = await connectServer(docs);
+    writeFileSync(join(docs, "extra.md"), "# Extra\n\nAn extra concurrent doc.\n");
+
+    const results = await Promise.all([
+      client.callTool({ name: "refresh_index", arguments: {} }),
+      client.callTool({ name: "refresh_index", arguments: {} }),
+    ]);
+    for (const result of results as CallToolResult[]) {
+      expect(result.isError).toBeUndefined();
+      const summary = JSON.parse((result.content?.[0] as { type: "text"; text: string }).text);
+      expect(summary.documents).toBe(3);
+    }
+  });
+
+  it("does not rewrite the OKF bundle on refresh", async () => {
+    const docs = makeDocsRoot();
+    const client = await connectServer(docs, { okfOut: "knowledge" });
+    const bundleDir = join(root!, "knowledge");
+    const before = readFileSync(join(bundleDir, "payments.md"), "utf8");
+
+    writeFileSync(join(docs, "payments.md"), PAYMENTS_MD + "\nA brand new edited paragraph.\n");
+    const refreshed = parsePayload((await client.callTool({ name: "refresh_index", arguments: {} })) as CallToolResult);
+    expect(refreshed.updated).toBe(1);
+
+    const after = readFileSync(join(bundleDir, "payments.md"), "utf8");
+    expect(after).toBe(before);
+    expect(after).not.toContain("brand new edited paragraph");
+  });
+
+  it("reports correct MDX line numbers for matches below imports", async () => {
+    const docs = makeDocsRoot();
+    writeFileSync(
+      join(docs, "guide.mdx"),
+      [
+        "import Tabs from '@theme/Tabs';",
+        "import TabItem from '@theme/TabItem';",
+        "",
+        "# Guide",
+        "",
+        "A unique mdxlinetoken paragraph lives here.",
+        "",
+        "Another paragraph follows.",
+      ].join("\n"),
+    );
+    const client = await connectServer(docs);
+
+    const search = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "mdxlinetoken" } })) as CallToolResult,
+    );
+    expect(search.results[0].filename).toBe("guide.mdx");
+    // "A unique mdxlinetoken paragraph lives here." is line 6 of the file.
+    expect(search.results[0].matchLines[0]).toBe(6);
   });
 });

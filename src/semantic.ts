@@ -70,6 +70,8 @@ export interface SemanticIndexOptions {
   readonly cacheFile: string | null;
   /** Model id, part of each chunk's cache key. */
   readonly model?: string;
+  /** Vectors already in memory, by chunk key; used when the cache has none. */
+  readonly seed?: ReadonlyMap<string, Float32Array>;
   readonly log?: (message: string) => void;
   readonly batchSize?: number;
 }
@@ -81,6 +83,8 @@ export interface SemanticIndex {
   readonly whenReady: Promise<boolean>;
   /** Max chunk cosine per path (only paths that have vectors), or null when not ready. */
   cosineByFile(query: string, paths: readonly string[]): Promise<Map<string, number> | null>;
+  /** Vectors embedded so far, by chunk key. */
+  vectors(): ReadonlyMap<string, Float32Array>;
   /** Stop background embedding. */
   dispose(): void;
 }
@@ -137,7 +141,7 @@ export async function createSemanticIndex(
     }
   }
   const cached = options.cacheFile ? await readCache(options.cacheFile) : new Map<string, Float32Array>();
-  for (const c of chunks) c.vector = cached.get(c.key) ?? null;
+  for (const c of chunks) c.vector = cached.get(c.key) ?? options.seed?.get(c.key) ?? null;
   const missing = chunks.filter((c) => !c.vector);
 
   const byPath = new Map<string, Chunk[]>();
@@ -191,6 +195,11 @@ export async function createSemanticIndex(
         }
         if (best > -Infinity) out.set(path, best);
       }
+      return out;
+    },
+    vectors() {
+      const out = new Map<string, Float32Array>();
+      for (const c of chunks) if (c.vector) out.set(c.key, c.vector);
       return out;
     },
     dispose() {

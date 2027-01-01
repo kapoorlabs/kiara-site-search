@@ -38,6 +38,7 @@ Tools exposed to the MCP client:
   search { query, limit?, content? }  Top files with best passages (+ full files with content: "full")
   list_documents {}           Every indexed document (path, title, type, paragraphs)
   get_document { path }       Full text of one document
+  refresh_index {}            Re-read the docs after they change
 
 Example MCP client config (e.g. Claude Desktop):
   { "mcpServers": { "kiara": { "command": "npx", "args":

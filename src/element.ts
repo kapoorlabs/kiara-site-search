@@ -1,5 +1,6 @@
-import { createSiteSearch, makeSnippet } from "./searcher.js";
-import type { ScoredSearchRow, ScoredSearchRowV2, SiteSearch, SiteSearchBundle, SiteSearchResult } from "./types.js";
+import { createSiteSearch } from "./searcher.js";
+import { renderResults } from "./element-view.js";
+import type { SiteSearch, SiteSearchBundle, SiteSearchResult } from "./types.js";
 
 export const KIARA_SEARCH_TAG = "kiara-search";
 
@@ -46,6 +47,19 @@ const STYLE = `
 .kss-results:empty {
   display: none;
 }
+.kss-empty:not(:empty) {
+  position: absolute;
+  z-index: 10;
+  left: 0;
+  right: 0;
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  background: var(--kss-bg, #fff);
+  border: 1px solid var(--kss-border, #d0d7de);
+  border-radius: var(--kss-radius, 8px);
+  box-shadow: 0 8px 24px rgba(140, 149, 159, 0.2);
+  color: var(--kss-muted, #57606a);
+}
 .kss-results li {
   padding: 8px 12px;
   cursor: pointer;
@@ -86,34 +100,6 @@ mark {
 }
 `;
 
-/** v2 layered rows carry a display breadcrumb; v1 rows carry a section label. */
-function isLayeredRow(row: ScoredSearchRow): row is ScoredSearchRowV2 {
-  return "breadcrumb" in row;
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function highlightSnippet(text: string, query: string): string {
-  const escaped = escapeHtml(makeSnippet(text, query, 90));
-  const tokens = query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter((token) => token.length > 1);
-  if (tokens.length === 0) return escaped;
-  const pattern = new RegExp(`(${tokens.map(escapeRegExp).join("|")})`, "gi");
-  return escaped.replace(pattern, "<mark>$1</mark>");
-}
-
 // Allow importing this module in non-browser environments (SSR, Node) without
 // crashing; registration below is guarded separately.
 const HTMLElementBase: typeof HTMLElement =
@@ -129,11 +115,13 @@ export class KiaraSearchElement extends HTMLElementBase {
   #searcher: SiteSearch | null = null;
   #result: SiteSearchResult | null = null;
   #activeIndex = -1;
+  #focused = false;
   #debounce: ReturnType<typeof setTimeout> | undefined;
   readonly #shadow: ShadowRoot;
   readonly #input: HTMLInputElement;
   readonly #status: HTMLSpanElement;
   readonly #list: HTMLUListElement;
+  readonly #empty: HTMLDivElement;
 
   constructor() {
     super();
@@ -143,23 +131,21 @@ export class KiaraSearchElement extends HTMLElementBase {
       <span class="kss-status" part="status"></span>
       <div class="kss-box">
         <input class="kss-input" type="search" autocomplete="off" spellcheck="false"
-          role="combobox" aria-expanded="false" aria-controls="kss-list" />
+          role="combobox" aria-expanded="false" aria-controls="kss-list"
+          aria-label="Search" aria-autocomplete="list" />
         <ul class="kss-results" id="kss-list" role="listbox"></ul>
+        <div class="kss-empty" part="empty" role="status"></div>
       </div>
     `;
     this.#input = this.#shadow.querySelector(".kss-input") as HTMLInputElement;
     this.#status = this.#shadow.querySelector(".kss-status") as HTMLSpanElement;
-    this.#list = this.#shadow.querySelector(".kss-list, .kss-results") as HTMLUListElement;
+    this.#list = this.#shadow.querySelector(".kss-results") as HTMLUListElement;
+    this.#empty = this.#shadow.querySelector(".kss-empty") as HTMLDivElement;
     this.#input.addEventListener("input", this.#onInput);
     this.#input.addEventListener("keydown", this.#onKeyDown);
+    this.#input.addEventListener("focus", this.#onFocus);
+    this.#input.addEventListener("blur", this.#onBlur);
     this.#list.addEventListener("mousedown", this.#onClick);
-  }
-
-  connectedCallback(): void {
-    const src = this.getAttribute("src");
-    if (src) void this.#loadBundle(src);
-    const placeholder = this.getAttribute("placeholder");
-    if (placeholder) this.#input.placeholder = placeholder;
   }
 
   attributeChangedCallback(name: string, oldValue: string | null, newValue: string | null): void {
@@ -173,19 +159,44 @@ export class KiaraSearchElement extends HTMLElementBase {
       const response = await fetch(url);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const bundle = (await response.json()) as SiteSearchBundle;
+      if (this.getAttribute("src") !== url) return;
       this.#searcher = createSiteSearch(bundle);
       this.#setStatus("");
+      void this.#runSearch();
     } catch (error) {
+      if (this.getAttribute("src") !== url) return;
       this.#setStatus(`Failed to load search index: ${String(error)}`);
     }
   };
 
-  #onInput = (): void => {
+  #onFocus = (): void => {
+    this.#focused = true;
+    this.#syncOpen();
+  };
+
+  #onBlur = (): void => {
+    this.#focused = false;
+    this.#syncOpen();
+  };
+
+  #cancelDebounce = (): boolean => {
+    const pending = this.#debounce !== undefined;
     clearTimeout(this.#debounce);
-    this.#debounce = setTimeout(() => void this.#runSearch(), 120);
+    this.#debounce = undefined;
+    return pending;
+  };
+
+  #onInput = (): void => {
+    this.#focused = true;
+    this.#cancelDebounce();
+    this.#debounce = setTimeout(() => {
+      this.#debounce = undefined;
+      void this.#runSearch();
+    }, 120);
   };
 
   #onKeyDown = (event: KeyboardEvent): void => {
+    if (event.isComposing) return;
     const count = this.#result?.results.length ?? 0;
     if (event.key === "ArrowDown" && count > 0) {
       event.preventDefault();
@@ -196,16 +207,24 @@ export class KiaraSearchElement extends HTMLElementBase {
       this.#activeIndex = (this.#activeIndex - 1 + count) % count;
       this.#paintActive();
     } else if (event.key === "Enter") {
-      const index = this.#activeIndex >= 0 ? this.#activeIndex : 0;
-      const row = this.#result?.results[index];
-      if (row) this.#navigate(row.url, row.title);
+      void this.#choose();
     } else if (event.key === "Escape") {
+      this.#cancelDebounce();
       this.#input.value = "";
       this.#render(null);
     }
   };
 
+  /** Open the active (or first) result, searching first if the text just changed. */
+  #choose = async (): Promise<void> => {
+    if (this.#cancelDebounce()) await this.#runSearch();
+    const row = this.#result?.results[Math.max(this.#activeIndex, 0)];
+    if (row) this.#navigate(row.url, row.title);
+  };
+
   #onClick = (event: MouseEvent): void => {
+    if (event.button !== 0) return;
+    event.preventDefault();
     const target = (event.target as Element | null)?.closest("li");
     if (!target) return;
     const index = Number(target.getAttribute("data-index"));
@@ -219,52 +238,47 @@ export class KiaraSearchElement extends HTMLElementBase {
   };
 
   #runSearch = async (): Promise<void> => {
-    if (!this.#searcher) return;
     const query = this.#input.value;
     if (query.trim() === "") {
       this.#render(null);
       return;
     }
+    if (!this.#searcher) return;
     const limit = Number(this.getAttribute("limit") ?? "0") || undefined;
     const result = await this.#searcher.search(query, { limit });
-    this.#result = result;
-    this.#activeIndex = -1;
+    if (this.#input.value !== query) return;
     this.#render(result);
   };
 
   #render = (result: SiteSearchResult | null): void => {
     this.#result = result;
-    if (!result || result.results.length === 0) {
-      this.#list.innerHTML = "";
-      this.#input.setAttribute("aria-expanded", "false");
-      return;
-    }
-    const query = this.#input.value;
-    this.#list.innerHTML = result.results
-      .map((row, index) => {
-        const layered = isLayeredRow(row);
-        const meta = layered
-          ? `<span class="kss-breadcrumb">${escapeHtml(row.breadcrumb.join(" › "))}</span>`
-          : row.section
-            ? `<span class="kss-section">${escapeHtml(String(row.section))}</span>`
-            : "";
-        return `
-          <li role="option" data-index="${index}">
-            <span class="kss-title">${escapeHtml(row.title)}</span>
-            ${meta}
-            <span class="kss-snippet">${highlightSnippet(row.text, query)}</span>
-          </li>`;
-      })
-      .join("");
-    this.#input.setAttribute("aria-expanded", "true");
+    this.#activeIndex = -1;
+    const found = result !== null && result.results.length > 0;
+    this.#list.innerHTML = found ? renderResults(result, this.#input.value) : "";
+    this.#empty.textContent = result && !found ? `No results for “${this.#input.value.trim()}”` : "";
+    this.#syncOpen();
     this.#paintActive();
+  };
+
+  #syncOpen = (): void => {
+    this.#list.hidden = !this.#focused;
+    this.#empty.hidden = !this.#focused;
+    const open = this.#focused && (this.#result?.results.length ?? 0) > 0;
+    this.#input.setAttribute("aria-expanded", String(open));
   };
 
   #paintActive = (): void => {
     const items = this.#list.querySelectorAll("li");
-    items.forEach((item, index) => item.classList.toggle("active", index === this.#activeIndex));
+    items.forEach((item, index) => {
+      const active = index === this.#activeIndex;
+      item.classList.toggle("active", active);
+      item.setAttribute("aria-selected", active ? "true" : "false");
+      if (active) item.scrollIntoView({ block: "nearest" });
+    });
     if (this.#activeIndex >= 0) {
       this.#input.setAttribute("aria-activedescendant", `kss-option-${this.#activeIndex}`);
+    } else {
+      this.#input.removeAttribute("aria-activedescendant");
     }
   };
 

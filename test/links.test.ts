@@ -138,3 +138,28 @@ describe("resolveLink", () => {
     expect(resolveLink("ghost.md", "guide/index.md", corpus)).toBeNull();
   });
 });
+
+describe("resolveLink with mdx corpus", () => {
+  const mdxCorpus = new Set([
+    "index.md",
+    "guide/index.mdx",
+    "guide/setup.mdx",
+  ]);
+
+  it("resolves an extensionless link to an .mdx document", () => {
+    expect(resolveLink("./setup", "guide/index.mdx", mdxCorpus)).toEqual({ path: "guide/setup.mdx" });
+  });
+
+  it("resolves a directory link to an .mdx index", () => {
+    expect(resolveLink("/guide/", "index.md", mdxCorpus)).toEqual({ path: "guide/index.mdx" });
+  });
+
+  it("swaps .html to .mdx", () => {
+    expect(resolveLink("setup.html", "guide/index.mdx", mdxCorpus)).toEqual({ path: "guide/setup.mdx" });
+  });
+
+  it("prefers .md over .mdx when both exist", () => {
+    const both = new Set([...mdxCorpus, "guide/setup.md"]);
+    expect(resolveLink("./setup", "guide/index.mdx", both)).toEqual({ path: "guide/setup.md" });
+  });
+});

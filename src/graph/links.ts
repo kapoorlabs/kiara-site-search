@@ -142,7 +142,7 @@ function splitFragment(href: string): { path: string; fragment?: string } {
 
 function markdownSwapCandidates(path: string): string[] {
   if (/\.html?$/i.test(path)) {
-    return [path.replace(/\.html?$/i, ".md"), path.replace(/\.html?$/i, ".markdown")];
+    return [path.replace(/\.html?$/i, ".md"), path.replace(/\.html?$/i, ".markdown"), path.replace(/\.html?$/i, ".mdx")];
   }
   return [];
 }

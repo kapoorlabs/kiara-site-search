@@ -1,10 +1,25 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { dirname, join } from "node:path";
 import { htmlTitle, htmlToText } from "../src/html.js";
-import { indexDocuments, loadSiteDocuments } from "../src/indexer.js";
-import { markdownToSections, parseFrontMatter, slugify } from "../src/markdown.js";
+import { indexDocuments, loadSiteDocuments, toUrl } from "../src/indexer.js";
+import { blankMdxEsm, markdownToSections, parseFrontMatter, slugify } from "../src/markdown.js";
+
+const dirs: string[] = [];
+afterAll(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(files: Record<string, string> = {}): string {
+  const dir = mkdtempSync(join(tmpdir(), "kiara-indexer-test-"));
+  dirs.push(dir);
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), content);
+  }
+  return dir;
+}
 
 const DOC = `---
 title: Payments Guide
@@ -116,5 +131,47 @@ describe("mdx", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("mdx loading", () => {
+  it("loadSiteDocuments reads .mdx files and blanks top-level imports, keeping line count", async () => {
+    const content = `import Tabs from '@theme/Tabs';\n\n# Setup\n\nRun the installer.\n`;
+    const dir = tempDir({ "guide/setup.mdx": content });
+    const documents = await loadSiteDocuments(dir);
+    const mdx = documents.find((doc) => doc.path === "guide/setup.mdx");
+    expect(mdx).toBeDefined();
+    expect(mdx!.content).not.toContain("import Tabs from '@theme/Tabs';");
+    expect(mdx!.content.split("\n")).toHaveLength(content.split("\n").length);
+  });
+
+  it("blankMdxEsm blanks multi-line export blocks but keeps fenced and prose lines", () => {
+    const content = [
+      "export const meta = {",
+      "  title: \"Meta\",",
+      "};",
+      "",
+      "# Title",
+      "",
+      "```js",
+      "import x from \"y\";",
+      "```",
+      "",
+      "A paragraph about modules.",
+      "import statements are covered here.",
+    ].join("\n");
+    const blanked = blankMdxEsm(content);
+    const lines = blanked.split("\n");
+    expect(lines).toHaveLength(content.split("\n").length);
+    expect(lines[0]).toBe("");
+    expect(lines[1]).toBe("");
+    expect(lines[2]).toBe("");
+    expect(lines[7]).toBe("import x from \"y\";");
+    expect(lines[10]).toBe("A paragraph about modules.");
+    expect(lines[11]).toBe("import statements are covered here.");
+  });
+
+  it("toUrl maps .mdx paths to extensionless URLs", () => {
+    expect(toUrl("guide/setup.mdx", "/docs/")).toBe("/docs/guide/setup");
   });
 });

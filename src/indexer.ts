@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { extname, join, relative, resolve } from "node:path";
 import { htmlTitle, htmlToText } from "./html.js";
-import { markdownToSections, markdownTitle, parseFrontMatter, slugify } from "./markdown.js";
+import { blankMdxEsm, markdownToSections, markdownTitle, parseFrontMatter, slugify } from "./markdown.js";
 import type { FieldSpec, SearchRow, SiteSearchBundle } from "./types.js";
 
 export interface IndexOptions {
@@ -29,10 +29,13 @@ export async function loadSiteDocuments(
   const excluded = new Set((options.exclude ?? []).map((path) => resolve(path)));
   const files = await walk(dir, extensions, excluded);
   return Promise.all(
-    files.map(async (file) => ({
-      path: relative(dir, file).split("\\").join("/"),
-      content: await readFile(file, "utf8"),
-    })),
+    files.map(async (file) => {
+      const content = await readFile(file, "utf8");
+      return {
+        path: relative(dir, file).split("\\").join("/"),
+        content: extname(file).toLowerCase() === ".mdx" ? blankMdxEsm(content) : content,
+      };
+    }),
   );
 }
 
@@ -89,15 +92,7 @@ export function indexDocuments(
 export async function indexSite(
   options: { dir: string; extensions?: readonly string[] } & IndexOptions,
 ): Promise<SiteSearchBundle> {
-  const extensions = options.extensions ?? DEFAULT_EXTENSIONS;
-  const files = await walk(options.dir, extensions);
-  const documents = await Promise.all(
-    files.map(async (file) => ({
-      path: relative(options.dir, file).split("\\").join("/"),
-      content: await readFile(file, "utf8"),
-    })),
-  );
-  return indexDocuments(documents, options);
+  return indexDocuments(await loadSiteDocuments(options.dir, options.extensions), options);
 }
 
 export function toUrl(path: string, baseUrl: string): string {
