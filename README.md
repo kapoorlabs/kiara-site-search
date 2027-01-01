@@ -596,6 +596,8 @@ kiara-viz   <docs-or-okf-dir> [options]   write an interactive map of your docs
 | `-v, --version` | Print the package version |
 
 Run any command with `--help` for details.
+Give options such as `--title` their value before the next flag. The command
+`kiara-viz ./docs --title --version` reports that `--title` needs a value.
 
 For example, `kiara-index ./docs --exclude drafts --exclude generated/api` skips both paths under `./docs`.
 </details>

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { optionValue } from "./cli-args.js";
 import { loadKnowledgeSource } from "./okf/source.js";
 import { writeOkfBundle } from "./okf/writer.js";
 import { buildGraph, GRAPH_GENERATOR, type GraphDepth } from "./graph/builder.js";
@@ -74,7 +75,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
       process.stdout.write(`${VERSION}\n`);
       process.exit(0);
     } else if (arg === "-o" || arg === "--out") {
-      options.out = argv[++i] ?? fail("Missing value for --out");
+      options.out = optionValue(argv[++i]) ?? fail("Missing value for --out");
     } else if (arg === "--exclude") {
       const path = argv[++i];
       if (!path || path.startsWith("-")) fail("Missing value for --exclude");
@@ -88,15 +89,15 @@ function parseArgs(argv: readonly string[]): CliOptions {
       options.okf = takesValue ? next : "knowledge";
       if (takesValue) i++;
     } else if (arg === "--title") {
-      options.title = argv[++i] ?? fail("Missing value for --title");
+      options.title = optionValue(argv[++i]) ?? fail("Missing value for --title");
     } else if (arg === "--base-url") {
-      options.baseUrl = argv[++i] ?? fail("Missing value for --base-url");
+      options.baseUrl = optionValue(argv[++i]) ?? fail("Missing value for --base-url");
     } else if (arg === "--stopwords") {
-      options.stopwordsFile = argv[++i] ?? fail("Missing value for --stopwords");
+      options.stopwordsFile = optionValue(argv[++i]) ?? fail("Missing value for --stopwords");
     } else if (arg === "--synonyms") {
-      options.synonymsFile = argv[++i] ?? fail("Missing value for --synonyms");
+      options.synonymsFile = optionValue(argv[++i]) ?? fail("Missing value for --synonyms");
     } else if (arg === "--graph-depth") {
-      const value = argv[++i] ?? fail("Missing value for --graph-depth");
+      const value = optionValue(argv[++i]) ?? fail("Missing value for --graph-depth");
       if (value !== "paragraph" && value !== "section") {
         fail(`Invalid --graph-depth "${value}" (expected paragraph|section)`);
       }
@@ -104,7 +105,7 @@ function parseArgs(argv: readonly string[]): CliOptions {
     } else if (arg === "--no-normalize") {
       options.normalize = false;
     } else if (arg === "--field") {
-      const raw = argv[++i] ?? fail("Missing value for --field");
+      const raw = optionValue(argv[++i]) ?? fail("Missing value for --field");
       const [name, type = "text"] = raw.split(":");
       if (!name || !["text", "number", "boolean"].includes(type)) {
         fail(`Invalid --field "${raw}" (expected name:text|number|boolean)`);
