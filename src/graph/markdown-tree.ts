@@ -4,22 +4,26 @@
  *
  * Produces a heading tree: H1 is the document title, H2–H6 nest by level,
  * each heading's direct content span is kept as paragraph blocks, and code
- * fences are honored (fence content stays in display text but is excluded
- * from term mining).
+ * fences are honored (fence content stays in display text and in `searchable`;
+ * only `plain` leaves it out of term mining).
  */
 
 /** One blank-line-separated content block. */
 export interface MarkdownBlock {
   /** Display text: markdown stripped, fenced code content preserved. */
   readonly text: string;
-  /** Fence-free text — the term-mining source. */
+  /** Fence-free text — the OKF description source. */
   readonly plain: string;
+  /** Text that search matches: like `plain`, plus fenced code content. */
+  readonly searchable: string;
 }
 
 export interface HeadingTreeNode {
   /** 2–6. */
   level: number;
   text: string;
+  /** Explicit id from {#id} or an HTML id attribute. */
+  anchor?: string;
   /** Direct content span (content before any deeper heading). */
   blocks: MarkdownBlock[];
   children: HeadingTreeNode[];
@@ -36,6 +40,14 @@ export interface ParsedMarkdownTree {
 
 const HEADING = /^(#{1,6})[ \t]+(.*)$/;
 const FENCE = /^\s*(`{3,}|~{3,})/;
+
+const HEADING_ID = /^(.*?)\s*\{#([\p{L}\p{M}\p{N}_.:-]+)(?:\s[^}]*)?\}$/u;
+
+/** Split a trailing `{#id}` from heading text. */
+export function splitHeadingId(text: string): { text: string; id?: string } {
+  const match = HEADING_ID.exec(text.trim());
+  return match && match[1] ? { text: match[1], id: match[2] } : { text };
+}
 
 interface Span {
   lines: string[];
@@ -63,8 +75,9 @@ export function parseMarkdownTree(body: string): ParsedMarkdownTree {
     const raw = span.lines.join("\n").trim();
     let text: string;
     let plain: string;
+    let searchable: string;
     if (span.fenced) {
-      // Keep fenced code content in the display text; mine terms fence-free.
+      // Keep fenced code content in the display text; `plain` mines terms fence-free.
       const withoutFences = raw.replace(/```[\s\S]*?```/g, " ").replace(/~{3,}[\s\S]*?~{3,}/g, " ");
       const code = raw
         .split(/\r?\n/)
@@ -73,12 +86,14 @@ export function parseMarkdownTree(body: string): ParsedMarkdownTree {
         .trim();
       text = [stripInline(withoutFences), code].filter(Boolean).join("\n").trim();
       plain = withoutFences;
+      searchable = [withoutFences.trim(), code].filter(Boolean).join("\n");
     } else {
       text = stripInline(raw);
       plain = raw;
+      searchable = raw;
     }
     if (text || plain) {
-      blocks.push({ text, plain });
+      blocks.push({ text, plain, searchable });
       blockTargets.push(target());
     }
     span = null;
@@ -109,14 +124,20 @@ export function parseMarkdownTree(body: string): ParsedMarkdownTree {
     if (heading) {
       flush();
       const level = heading[1].length;
-      const text = heading[2].replace(/ +#+\s*$/, "").trim();
+      const { text, id } = splitHeadingId(heading[2].replace(/ +#+\s*$/, "").trim());
       if (level === 1 && tree.title === null) {
         tree.title = text;
         continue;
       }
       const nodeLevel = level === 1 ? 2 : level; // extra H1s degrade to H2
       while (stack.length > 0 && stack[stack.length - 1].level >= nodeLevel) stack.pop();
-      const node: HeadingTreeNode = { level: nodeLevel, text, blocks: [], children: [] };
+      const node: HeadingTreeNode = {
+        level: nodeLevel,
+        text,
+        ...(id ? { anchor: id } : {}),
+        blocks: [],
+        children: [],
+      };
       const parent = stack.length > 0 ? stack[stack.length - 1] : null;
       if (parent) parent.children.push(node);
       else tree.headings.push(node);

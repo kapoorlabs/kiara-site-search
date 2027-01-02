@@ -69,6 +69,73 @@ function parsePayload(result: CallToolResult): any {
 }
 
 describe("kiara mcp server", () => {
+  it("finds text under deep headings and inside code, but not tag names", async () => {
+    const docs = makeDocsRoot();
+    writeFileSync(
+      join(docs, "deep.md"),
+      [
+        "# Deep Guide",
+        "",
+        "Intro paragraph.",
+        "",
+        "## Section",
+        "",
+        "### Subsection",
+        "",
+        "The xyzzyquux option is documented here.",
+        "",
+        "```js",
+        "const plughquux = require('x');",
+        "```",
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(docs, "page.html"),
+      [
+        "<html><body>",
+        "<div>zorblacket text inside the first block</div>",
+        "<pre>fimblewick text inside the second block</pre>",
+        "<table><tr><td>crunchevik text in the third block</td></tr></table>",
+        "</body></html>",
+      ].join("\n"),
+    );
+    const client = await connectServer(docs);
+
+    // A word only under ### is found, with the right line number.
+    const deep = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "xyzzyquux" } })) as CallToolResult,
+    );
+    expect(deep.results[0].filename).toBe("deep.md");
+    expect(deep.results[0].matchLines[0]).toBe(9);
+
+    // A word only inside a fenced code block is found.
+    const code = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "plughquux" } })) as CallToolResult,
+    );
+    expect(code.results[0].filename).toBe("deep.md");
+
+    // Words in a div, a pre and a table cell are each found.
+    for (const [word, expected] of [
+      ["zorblacket", "zorblacket text inside the first block"],
+      ["fimblewick", "fimblewick text inside the second block"],
+      ["crunchevik", "crunchevik text in the third block"],
+    ] as const) {
+      const hit = parsePayload(
+        (await client.callTool({ name: "search", arguments: { query: word } })) as CallToolResult,
+      );
+      expect(hit.results[0].filename).toBe("page.html");
+      expect(hit.results[0].paragraphMatch.join(" ")).toContain(expected);
+    }
+
+    // An HTML tag name alone is not page text.
+    const div = parsePayload(
+      (await client.callTool({ name: "search", arguments: { query: "div" } })) as CallToolResult,
+    );
+    expect(div.results).toHaveLength(0);
+
+    await client.close();
+  });
+
   it("reports the package version", async () => {
     expect(MCP_SERVER_VERSION).toBe(packageVersion);
     const client = await connectServer(makeDocsRoot());
@@ -176,7 +243,9 @@ describe("kiara mcp server", () => {
   it("lists documents with paths, titles and paragraphs", async () => {
     const docs = makeDocsRoot();
     const client = await connectServer(docs);
-    const payload = parsePayload((await client.callTool({ name: "list_documents", arguments: {} })) as CallToolResult);
+    const payload = parsePayload(
+      (await client.callTool({ name: "list_documents", arguments: { content: "paragraphs" } })) as CallToolResult,
+    );
     const paths = payload.documents.map((doc: any) => doc.path).sort();
     expect(paths).toEqual(["payments.md", "shipping.md"]);
     const payments = payload.documents.find((doc: any) => doc.path === "payments.md");
@@ -200,6 +269,67 @@ describe("kiara mcp server", () => {
     })) as CallToolResult;
     expect(missing.isError).toBe(true);
     expect((missing.content?.[0] as any).text).toContain("document not found");
+  });
+
+  it("returns line ranges from get_document", async () => {
+    const docs = makeDocsRoot();
+    const client = await connectServer(docs);
+
+    const ranged = parsePayload(
+      (await client.callTool({
+        name: "get_document",
+        arguments: { path: "payments.md", startLine: 2, endLine: 3 },
+      })) as CallToolResult,
+    );
+    expect(ranged.startLine).toBe(2);
+    expect(ranged.endLine).toBe(3);
+    expect(ranged.totalLines).toBe(PAYMENTS_MD.replace(/\n$/, "").split("\n").length);
+    expect(ranged.fileContent).toBe(PAYMENTS_MD.replace(/\n$/, "").split("\n").slice(1, 3).join("\n"));
+
+    const clamped = parsePayload(
+      (await client.callTool({
+        name: "get_document",
+        arguments: { path: "payments.md", startLine: 1, endLine: 9999 },
+      })) as CallToolResult,
+    );
+    expect(clamped.endLine).toBe(clamped.totalLines);
+
+    const pastEnd = (await client.callTool({
+      name: "get_document",
+      arguments: { path: "payments.md", startLine: 9999 },
+    })) as CallToolResult;
+    expect(pastEnd.isError).toBe(true);
+    expect((pastEnd.content?.[0] as any).text).toContain("past the end");
+
+    const backwards = (await client.callTool({
+      name: "get_document",
+      arguments: { path: "payments.md", startLine: 3, endLine: 2 },
+    })) as CallToolResult;
+    expect(backwards.isError).toBe(true);
+    expect((backwards.content?.[0] as any).text).toContain("is before startLine");
+
+    const whole = parsePayload(
+      (await client.callTool({ name: "get_document", arguments: { path: "payments.md" } })) as CallToolResult,
+    );
+    expect(Object.keys(whole).sort()).toEqual(["fileContent", "filename"]);
+    await client.close();
+  });
+
+  it("returns the indexed text of a file deleted after indexing", async () => {
+    const docs = makeDocsRoot();
+    writeFileSync(
+      join(docs, "vanishing.md"),
+      "# Vanishing\n\n## Topic\n\n### Deep\n\nThe ghostword survives only in the index.\n",
+    );
+    const client = await connectServer(docs);
+    rmSync(join(docs, "vanishing.md"));
+
+    const got = parsePayload(
+      (await client.callTool({ name: "get_document", arguments: { path: "vanishing.md" } })) as CallToolResult,
+    );
+    expect(got.filename).toBe("vanishing.md");
+    expect(got.fileContent).toContain("The ghostword survives only in the index.");
+    await client.close();
   });
 
   it("writes an OKF bundle with okfOut and serves it as a bundle", async () => {
@@ -261,10 +391,61 @@ describe("kiara mcp server", () => {
   it("includes leaf-section text in list_documents at section depth", async () => {
     const docs = makeDocsRoot();
     const client = await connectServer(docs, { graphDepth: "section" });
-    const payload = parsePayload((await client.callTool({ name: "list_documents", arguments: {} })) as CallToolResult);
+    const payload = parsePayload(
+      (await client.callTool({ name: "list_documents", arguments: { content: "paragraphs" } })) as CallToolResult,
+    );
     const payments = payload.documents.find((doc: any) => doc.path === "payments.md");
     expect(payments.paragraphs.length).toBeGreaterThan(0);
     expect(payments.paragraphs.join(" ")).toContain("credit card");
+  });
+
+  it("lists documents short by default with paging metadata", async () => {
+    const docs = makeDocsRoot();
+    for (let i = 0; i < 3; i++) writeFileSync(join(docs, `doc-${i}.md`), `# Doc ${i}\n\nBody ${i}.\n`);
+    const client = await connectServer(docs);
+
+    const first = parsePayload((await client.callTool({ name: "list_documents", arguments: {} })) as CallToolResult);
+    expect(first.total).toBe(5);
+    expect(first.documents).toHaveLength(5);
+    for (const doc of first.documents) expect(doc.paragraphs).toBeUndefined();
+
+    const paged = parsePayload(
+      (await client.callTool({ name: "list_documents", arguments: { limit: 1 } })) as CallToolResult,
+    );
+    expect(paged.total).toBe(5);
+    expect(paged.documents).toHaveLength(1);
+    expect(paged.nextOffset).toBe(1);
+
+    const last = parsePayload(
+      (await client.callTool({ name: "list_documents", arguments: { limit: 2, offset: 3 } })) as CallToolResult,
+    );
+    expect(last.documents).toHaveLength(2);
+    expect(last.nextOffset).toBeUndefined();
+    await client.close();
+  });
+
+  it("filters list_documents by folder exactly", async () => {
+    const docs = makeDocsRoot();
+    mkdirSync(join(docs, "guides"));
+    mkdirSync(join(docs, "guides-old"));
+    writeFileSync(join(docs, "guides", "a.md"), "# Guide A\n\nContent a.\n");
+    writeFileSync(join(docs, "guides-old", "b.md"), "# Guide B\n\nContent b.\n");
+    const client = await connectServer(docs);
+
+    for (const folder of ["guides", "./guides", "guides/"]) {
+      const payload = parsePayload(
+        (await client.callTool({ name: "list_documents", arguments: { folder } })) as CallToolResult,
+      );
+      expect(payload.documents.map((doc: any) => doc.path)).toEqual(["guides/a.md"]);
+    }
+
+    const missing = (await client.callTool({
+      name: "list_documents",
+      arguments: { folder: "no-such-folder" },
+    })) as CallToolResult;
+    expect(missing.isError).toBe(true);
+    expect((missing.content?.[0] as any).text).toContain("no documents under folder");
+    await client.close();
   });
 
   it("expands the row pool when one file crowds out the requested file count", async () => {

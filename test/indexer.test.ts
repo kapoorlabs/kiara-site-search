@@ -175,3 +175,12 @@ describe("mdx loading", () => {
     expect(toUrl("guide/setup.mdx", "/docs/")).toBe("/docs/guide/setup");
   });
 });
+
+describe("toUrl base URLs", () => {
+  it("keeps full URLs, accepts bare slashes, and leaves relative paths alone", () => {
+    expect(toUrl("guide/setup.md", "https://example.com/docs/")).toBe("https://example.com/docs/guide/setup");
+    expect(toUrl("guide/setup.md", "/")).toBe("/guide/setup");
+    expect(toUrl("guide/setup.md", "/docs/")).toBe("/docs/guide/setup");
+    expect(toUrl("guide/setup.md", "")).toBe("guide/setup");
+  });
+});

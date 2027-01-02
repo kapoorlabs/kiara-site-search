@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `get_document` accepts `startLine` and `endLine`.
+- `list_documents` accepts `folder`, `content`, `limit` and `offset`.
+
+### Changed
+- `list_documents` returns 100 documents without paragraphs by default. Pass
+  `content: "paragraphs"` for the text and `nextOffset` as `offset` for more.
+- Heading anchors keep non-English letters, use explicit ids (`{#id}` or an HTML
+  `id`), and number duplicates from `-1`. Rebuild website indexes to get them.
+
+### Fixed
+- `kiara-mcp` finds text under `###` and deeper headings.
+- Code blocks and HTML text outside `<p>` and `<li>` are searchable.
+- `--base-url` works with full URLs and with `/`.
+- `get_document` returns the full indexed text of a file deleted after indexing.
+
 ## 1.1.0
 
 ### Added

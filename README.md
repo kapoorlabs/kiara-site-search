@@ -131,8 +131,8 @@ there's no build step. When docs change while the agent is running, it calls `re
 | Tool | What the agent uses it for |
 | --- | --- |
 | `search` | The top 5 files for a question or keywords, with matching paragraphs and line numbers. Typos and synonyms are handled. |
-| `get_document` | Read one file in full, when the paragraphs aren't enough |
-| `list_documents` | See what's indexed |
+| `get_document` | Read one file, or only the lines around a match with startLine and endLine |
+| `list_documents` | See what's indexed, 100 files at a time. Filter with folder, or pass content: "paragraphs" for the text |
 | `refresh_index` | Re-read the docs after files are added, edited or deleted. An OKF bundle written with `--okf-out` is only updated at startup. |
 
 ## Proof
@@ -537,7 +537,7 @@ a folder and it's ready in about a second.
 <details>
 <summary><b>What can it index, and how big?</b></summary>
 
-Markdown (`.md`, `.mdx`, `.markdown`) and HTML, including front matter, in any folder layout. Top-level `import` and `export` blocks in `.mdx` files are left out of the index. It's
+Markdown (`.md`, `.mdx`, `.markdown`) and HTML, including front matter, in any folder layout. Top-level `import` and `export` blocks in `.mdx` files are left out of the index. Code blocks and text under every heading level are searchable. It's
 built for documentation-sized collections, from a handful of files to tens of thousands of pages. The
 Kubernetes docs (1,792 files, 16 MB) index in about a second and use about 330 MB of memory. For
 millions of documents, use [kiara-rag](https://github.com/kapoorlabs/kiara-rag).
