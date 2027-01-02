@@ -36,8 +36,8 @@ Options:
 
 Tools exposed to the MCP client:
   search { query, limit?, content? }  Top files with best passages (+ full files with content: "full")
-  list_documents {}           Every indexed document (path, title, type, paragraphs)
-  get_document { path }       Full text of one document
+  list_documents { folder?, content?, limit?, offset? }  Paths and titles, 100 at a time
+  get_document { path, startLine?, endLine? }  One document, or only the given lines
   refresh_index {}            Re-read the docs after they change
 
 Example MCP client config (e.g. Claude Desktop):

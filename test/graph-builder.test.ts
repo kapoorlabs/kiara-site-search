@@ -99,6 +99,46 @@ describe("parseMarkdownTree", () => {
 });
 
 describe("buildGraph", () => {
+  it("mines terms from fenced code while plain stays fence-free", () => {
+    const documents: IndexDocument[] = [
+      {
+        path: "code.md",
+        content: "# Code\n\nLook at the zebraquux below.\n\n```bash\ncurl --resolve quuxly\n```\n",
+      },
+    ];
+    const graph = buildGraph(documents, { graphDepth: "paragraph" });
+    const paragraph = graph.nodes.find(
+      (node) => node.type === "paragraph" && node.text.includes("quuxly"),
+    ) as { text: string; terms: string[] };
+    expect(paragraph.terms).toContain("quuxly");
+    const block = parseMarkdownTree(
+      "Look at the zebraquux below.\n\n```bash\ncurl --resolve quuxly\n```\n",
+    ).preamble[1];
+    expect(block.text).toContain("quuxly");
+    expect(block.plain).not.toContain("quuxly");
+  });
+
+  it("indexes HTML text outside p and li, one block per element", () => {
+    const documents: IndexDocument[] = [
+      {
+        path: "page.html",
+        content: `<html><body>
+<h1>Page</h1>
+<div>snorklewacker text in a div</div>
+<pre>flimflamger text in a pre</pre>
+<table><tr><td>cell one wobblecraft</td><td>cell two wobblecraft</td></tr></table>
+</body></html>`,
+      },
+    ];
+    const graph = buildGraph(documents, { graphDepth: "paragraph" });
+    const paragraphs = graph.nodes
+      .filter((node): node is Extract<GraphNode, { type: "paragraph" }> => node.type === "paragraph")
+      .map((node) => node.text);
+    expect(paragraphs.some((text) => text.includes("snorklewacker"))).toBe(true);
+    expect(paragraphs.some((text) => text.includes("flimflamger"))).toBe(true);
+    expect(paragraphs.filter((text) => text.includes("wobblecraft"))).toHaveLength(1);
+  });
+
   it("builds a root → document → heading → section → paragraph hierarchy", () => {
     const graph = build();
     const byType = <T extends GraphNode["type"]>(type: T) =>
@@ -168,6 +208,47 @@ describe("buildGraph", () => {
     expect(sections.length).toBeGreaterThan(0);
     const leaf = sections.find((node) => (node as { text?: string }).text?.includes("Net terms"));
     expect((leaf as { text?: string }).text).toContain("Net terms");
+  });
+});
+
+describe("heading anchors", () => {
+  const anchorGraph = (content: string): KnowledgeGraph =>
+    buildGraph([{ path: "doc.md", content }], { graphDepth: "paragraph" });
+
+  const anchorsOf = (graph: KnowledgeGraph): string[] =>
+    graph.nodes
+      .filter((node): node is Extract<GraphNode, { type: "heading" }> => node.type === "heading")
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((node) => (node as { anchor?: string }).anchor!);
+
+  it("keeps non-English letters in anchors", () => {
+    expect(anchorsOf(anchorGraph("# Title\n\n## Déploiement\n"))).toEqual(["déploiement"]);
+    expect(anchorsOf(anchorGraph("# Title\n\n## 日本語\n"))).toEqual(["日本語"]);
+  });
+
+  it("uses explicit {#id} anchors and keeps the heading text", () => {
+    const graph = anchorGraph("# Title\n\n## Install it {#get-it}\n");
+    const heading = graph.nodes.find(
+      (node): node is Extract<GraphNode, { type: "heading" }> => node.type === "heading",
+    ) as { text: string; anchor?: string };
+    expect(heading.text).toBe("Install it");
+    expect(heading.anchor).toBe("get-it");
+  });
+
+  it("uses HTML id attributes as anchors", () => {
+    const graph = buildGraph(
+      [{ path: "doc.html", content: "<html><body><h1>Doc</h1><h2 id=\"auth-tokens\">Tokens</h2></body></html>" }],
+      { graphDepth: "paragraph" },
+    );
+    const heading = graph.nodes.find(
+      (node): node is Extract<GraphNode, { type: "heading" }> => node.type === "heading",
+    ) as { anchor?: string };
+    expect(heading.anchor).toBe("auth-tokens");
+  });
+
+  it("numbers duplicate anchors from -1 and reserves explicit ids", () => {
+    expect(anchorsOf(anchorGraph("# Title\n\n## Flags\n\n## Flags\n"))).toEqual(["flags", "flags-1"]);
+    expect(anchorsOf(anchorGraph("# Title\n\n## Setup\n\n## Other {#setup}\n"))).toEqual(["setup-1", "setup"]);
   });
 });
 

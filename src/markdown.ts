@@ -92,7 +92,7 @@ export function markdownToSections(body: string): MarkdownSection[] {
 export function slugify(text: string): string {
   return text
     .toLowerCase()
-    .replace(/[^\w\s-]/g, "")
+    .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, "")
     .trim()
     .replace(/[\s_]+/g, "-")
     .replace(/-+/g, "-");

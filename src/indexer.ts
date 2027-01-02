@@ -98,7 +98,7 @@ export async function indexSite(
 export function toUrl(path: string, baseUrl: string): string {
   const withoutExtension = path.replace(/\.(mdx?|markdown|html?)$/i, "");
   const cleanBase = baseUrl.replace(/\/+$/, "");
-  return cleanBase ? `${cleanBase}/${withoutExtension}`.replace(/\/{2,}/g, "/") : withoutExtension;
+  return baseUrl ? `${cleanBase}/${withoutExtension}`.replace(/(?<!:)\/{2,}/g, "/") : withoutExtension;
 }
 
 export function humanizeBasename(path: string): string {

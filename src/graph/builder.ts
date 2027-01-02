@@ -13,7 +13,7 @@ import { humanizeBasename, toUrl, type IndexDocument } from "../indexer.js";
 import type { FieldSpec } from "../types.js";
 import { normalizeTextRaw, buildFileTermsRaw } from "../pipeline/normalize.js";
 import { GraphBuilder } from "./graph.js";
-import { parseMarkdownTree, type HeadingTreeNode, type MarkdownBlock } from "./markdown-tree.js";
+import { parseMarkdownTree, splitHeadingId, type HeadingTreeNode, type MarkdownBlock } from "./markdown-tree.js";
 import type { KnowledgeGraph } from "./model.js";
 
 export const GRAPH_GENERATOR = "kiara-site-search/0.7.0";
@@ -36,6 +36,10 @@ export interface GraphBuildOptions {
 }
 
 const HTML_EXTENSIONS = new Set([".html", ".htm"]);
+
+// td, th and dd are absent so a table row, or a term and its definition, stays one passage.
+const HTML_BLOCK_BREAK =
+  /<dt\b[^>]*>|<\/?(?:address|article|aside|blockquote|body|caption|details|div|dl|fieldset|figcaption|figure|footer|form|header|hr|html|li|main|nav|ol|p|pre|section|summary|table|tbody|tfoot|thead|tr|ul)\b[^>]*>/gi;
 
 /**
  * Build the knowledge graph for a corpus. Documents are processed in
@@ -82,7 +86,7 @@ export function buildGraph(
         level: node.level,
         text: node.text,
         terms: termsOf(node.text),
-        anchor: uniqueAnchor(node.text, parsed.usedAnchors),
+        anchor: node.anchor ?? uniqueAnchor(node.text, parsed.usedAnchors),
       });
       builder.addContains(parentId, headingId);
       if (depth === "section") {
@@ -95,11 +99,18 @@ export function buildGraph(
       });
       builder.addContains(headingId, sectionId);
       for (const block of node.blocks) {
-        builder.addContains(sectionId, builder.addParagraph({ text: block.text, terms: termsOf(block.plain) }));
+        builder.addContains(sectionId, builder.addParagraph({ text: block.text, terms: termsOf(block.searchable) }));
       }
       for (const child of node.children) emitHeading(child, headingId);
     };
-    for (const heading of parsed.headings) emitHeading(heading, docId);
+    const reserveAnchors = (nodes: readonly HeadingTreeNode[]): void => {
+    for (const node of nodes) {
+      if (node.anchor) parsed.usedAnchors.add(node.anchor);
+      reserveAnchors(node.children);
+    }
+  };
+  reserveAnchors(parsed.headings);
+  for (const heading of parsed.headings) emitHeading(heading, docId);
 
     if (parsed.preamble.length > 0) {
       // Content before the first heading attaches to an implicit section.
@@ -112,7 +123,7 @@ export function buildGraph(
         for (const block of parsed.preamble) {
           builder.addContains(
             sectionId,
-            builder.addParagraph({ text: block.text, terms: termsOf(block.plain) }),
+            builder.addParagraph({ text: block.text, terms: termsOf(block.searchable) }),
           );
         }
       }
@@ -138,7 +149,7 @@ export function buildGraph(
 export interface DocumentParagraph {
   /** Display text (code included). */
   readonly text: string;
-  /** Term source (fenced code excluded), as indexed. */
+  /** Term source (fenced code included), as indexed. */
   readonly plain: string;
   readonly headings: readonly string[];
 }
@@ -147,10 +158,10 @@ export interface DocumentParagraph {
 export function documentParagraphs(document: IndexDocument): DocumentParagraph[] {
   const isHtml = HTML_EXTENSIONS.has(extname(document.path).toLowerCase());
   const parsed = isHtml ? parseHtmlDocument(document) : parseMarkdownDocument(document, []);
-  const out: DocumentParagraph[] = parsed.preamble.map((block) => ({ text: block.text, plain: block.plain, headings: [] }));
+  const out: DocumentParagraph[] = parsed.preamble.map((block) => ({ text: block.text, plain: block.searchable, headings: [] }));
   const walk = (node: HeadingTreeNode, lineage: readonly string[]): void => {
     const headings = [...lineage, node.text];
-    for (const block of node.blocks) out.push({ text: block.text, plain: block.plain, headings });
+    for (const block of node.blocks) out.push({ text: block.text, plain: block.searchable, headings });
     for (const child of node.children) walk(child, headings);
   };
   for (const heading of parsed.headings) walk(heading, []);
@@ -172,7 +183,7 @@ function addSectionLeaf(
 }
 
 function blocksPlainText(blocks: readonly MarkdownBlock[]): string {
-  return blocks.map((block) => block.plain).join(" ");
+  return blocks.map((block) => block.searchable).join(" ");
 }
 
 function blocksDisplayText(blocks: readonly MarkdownBlock[]): string {
@@ -182,7 +193,7 @@ function blocksDisplayText(blocks: readonly MarkdownBlock[]): string {
 function uniqueAnchor(text: string, used: Set<string>): string {
   const base = slugify(text) || "section";
   let anchor = base;
-  for (let suffix = 2; used.has(anchor); suffix++) anchor = `${base}-${suffix}`;
+  for (let suffix = 1; used.has(anchor); suffix++) anchor = `${base}-${suffix}`;
   used.add(anchor);
   return anchor;
 }
@@ -190,7 +201,7 @@ function uniqueAnchor(text: string, used: Set<string>): string {
 function slugify(text: string): string {
   return text
     .toLowerCase()
-    .replace(/[^\w\s-]/g, "")
+    .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, "")
     .trim()
     .replace(/[\s_]+/g, "-")
     .replace(/-+/g, "-");
@@ -262,10 +273,11 @@ function parseHtmlDocument(document: IndexDocument): ParsedDocument {
   let owner: HeadingTreeNode["blocks"] | null = null;
 
   const appendBlocks = (segment: string): void => {
-    for (const match of segment.matchAll(/<(p|li)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
-      const text = htmlToText(match[2]);
+    const withoutTitle = segment.replace(/<h1\b[^>]*>[\s\S]*?<\/h1>/gi, " ");
+    for (const piece of withoutTitle.split(HTML_BLOCK_BREAK)) {
+      const text = htmlToText(piece);
       if (!text) continue;
-      const block: MarkdownBlock = { text, plain: text };
+      const block: MarkdownBlock = { text, plain: text, searchable: text };
       if (owner) owner.push(block);
       else preamble.push(block);
     }
@@ -273,13 +285,14 @@ function parseHtmlDocument(document: IndexDocument): ParsedDocument {
 
   const segments = body.split(/(<h[2-6][^>]*>[\s\S]*?<\/h[2-6]>)/i);
   for (const segment of segments) {
-    const heading = /^<h([2-6])[^>]*>([\s\S]*?)<\/h\1>$/i.exec(segment);
+    const heading = /^<h([2-6])([^>]*)>([\s\S]*?)<\/h\1>$/i.exec(segment);
     if (heading) {
       const level = Number(heading[1]);
-      const text = htmlToText(heading[2]);
+      const anchor = htmlId(heading[2]);
+      const text = htmlToText(heading[3]);
       if (!text) continue;
       while (stack.length > 0 && stack[stack.length - 1].level >= level) stack.pop();
-      const node: HeadingTreeNode = { level, text, blocks: [], children: [] };
+      const node: HeadingTreeNode = { level, text, ...(anchor ? { anchor } : {}), blocks: [], children: [] };
       const parent = stack.length > 0 ? stack[stack.length - 1] : null;
       if (parent) parent.children.push(node);
       else headings.push(node);
@@ -303,6 +316,13 @@ function parseHtmlDocument(document: IndexDocument): ParsedDocument {
 function firstHeading(html: string, level: number): string | null {
   const match = new RegExp(`<h${level}[^>]*>([\\s\\S]*?)</h${level}>`, "i").exec(html);
   return match ? htmlToText(match[1]) || null : null;
+}
+
+function htmlId(attributes: string): string | undefined {
+  const match = /(?:^|\s)id\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attributes);
+  const id = match?.[1] ?? match?.[2] ?? match?.[3];
+  // The map viewer URL-decodes anchors, so a literal % is unsafe.
+  return id && /^[^\s%"<>]+$/.test(id) ? id : undefined;
 }
 
 /**

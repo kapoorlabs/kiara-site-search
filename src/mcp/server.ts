@@ -6,9 +6,9 @@
  * graph and search index, and serves four tools over stdio:
  *   - search: top-N files ranked by relevance, each with its best matching
  *     paragraphs and their start lines (whole files only with content: "full")
- *   - list_documents: every document in the graph (path, title, type,
- *     description, paragraphs)
- *   - get_document: the full text of one document
+ *   - list_documents: one page of documents (path, title, type, description;
+ *     paragraphs on request)
+ *   - get_document: the text of one document, or a line range
  *   - refresh_index: re-read the docs from disk and rebuild the index
  *
  * In docs mode the server can also write the docs as an OKF bundle
@@ -327,19 +327,19 @@ function documentFacts(
 
 /**
  * Full content of an indexed document: the file on disk (original doc or
- * OKF concept, front matter included), or a reconstruction from the graph
- * when the file is gone. Disk reads honor the maxFileChars cap — the
- * graph was built from capped content, so reconstructions are bounded too.
+ * OKF concept, front matter included), or the indexed text when the file is
+ * gone. Disk reads honor the maxFileChars cap — the graph was built from
+ * capped content, so indexed text is bounded too.
  */
 function fileContentFor(index: KiaraIndex, path: string): string {
   if (index.docsRoot && isInsideDocsRoot(index.docsRoot, path)) {
     try {
       return capContent(index, readFileSync(resolve(index.docsRoot, path), "utf8"));
     } catch {
-      // Deleted after indexing — fall through to the graph reconstruction.
+      // Deleted after indexing — fall through to the indexed text.
     }
   }
-  return reconstructFromGraph(index.graph, path);
+  return indexedContent(index, path);
 }
 
 /** Strict variant for get_document: fails loudly for unknown documents. */
@@ -353,7 +353,12 @@ function readDocumentContent(index: KiaraIndex, path: string): string {
       return capContent(index, readFileSync(resolved, "utf8"));
     }
   }
-  return reconstructFromGraph(index.graph, path);
+  return indexedContent(index, path);
+}
+
+/** The text read at indexing time, for files deleted since. */
+function indexedContent(index: KiaraIndex, path: string): string {
+  return index.documents.find((doc) => doc.path === path)?.content ?? "";
 }
 
 function capContent(index: KiaraIndex, content: string): string {
@@ -378,75 +383,53 @@ function isNodeType<K extends GraphNode["type"]>(
   return node.type === type;
 }
 
-/** Rebuild a readable document from the graph (headings + content). */
-function reconstructFromGraph(graph: KnowledgeGraph, path: string): string {
-  const document = graph.nodes.find((node) => isNodeType(node, "document") && node.path === path);
-  if (!document || !isNodeType(document, "document")) return "";
-
-  const byId = new Map(graph.nodes.map((node) => [node.id, node]));
-  const children = containsChildren(graph);
-  const parts: string[] = [];
-  const walk = (id: string): void => {
-    for (const childId of children.get(id) ?? []) {
-      const node = byId.get(childId);
-      if (!node) continue;
-      if (isNodeType(node, "heading")) parts.push(node.text);
-      else if (isNodeType(node, "paragraph")) parts.push(node.text);
-      else if (isNodeType(node, "section")) {
-        if ((children.get(childId)?.length ?? 0) === 0) parts.push(node.text ?? "");
-        else walk(childId);
-      }
-    }
-  };
-  walk(document.id);
-  return parts.filter((part) => part.trim().length > 0).join("\n\n");
+/** Inclusive 1-based line range; a trailing newline is not an extra line. */
+function sliceLines(content: string, startLine?: number, endLine?: number) {
+  const lines = content.split("\n");
+  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  const totalLines = lines.length;
+  const start = startLine ?? 1;
+  if (start > totalLines) throw new Error(`startLine ${start} is past the end: the document has ${totalLines} lines`);
+  if (endLine !== undefined && endLine < start) throw new Error(`endLine ${endLine} is before startLine ${start}`);
+  const end = Math.min(endLine ?? totalLines, totalLines);
+  return { startLine: start, endLine: end, totalLines, fileContent: lines.slice(start - 1, end).join("\n") };
 }
 
-/** All documents in the graph, with their paragraph texts in reading order. */
-function listDocuments(
-  graph: KnowledgeGraph,
-): Array<{ path: string; title: string; type?: string; description?: string; url?: string; paragraphs: string[] }> {
-  const byId = new Map(graph.nodes.map((node) => [node.id, node]));
-  const children = containsChildren(graph);
-  const collectParagraphs = (id: string): string[] => {
-    const paragraphs: string[] = [];
-    for (const childId of children.get(id) ?? []) {
-      const node = byId.get(childId);
-      if (!node) continue;
-      if (isNodeType(node, "paragraph")) paragraphs.push(node.text);
-      else if (isNodeType(node, "section")) {
-        // Depth-capped graphs end at leaf sections that carry span text.
-        if ((children.get(childId)?.length ?? 0) === 0) {
-          if (node.text) paragraphs.push(node.text);
-        } else paragraphs.push(...collectParagraphs(childId));
-      } else paragraphs.push(...collectParagraphs(childId));
-    }
-    return paragraphs;
-  };
-  return graph.nodes
-    .filter((node) => isNodeType(node, "document"))
-    .map((node) => {
-      if (!isNodeType(node, "document")) return null;
-      const { type, description } = documentFacts(graph, node.path);
-      return {
-        path: node.path,
-        title: node.title ?? node.path,
-        ...(type ? { type } : {}),
-        ...(description ? { description } : {}),
-        ...(node.url ? { url: node.url } : {}),
-        paragraphs: collectParagraphs(node.id),
-      };
-    })
-    .filter((doc): doc is NonNullable<typeof doc> => doc !== null);
+interface ListOptions {
+  readonly folder: string;
+  readonly content: "summary" | "paragraphs";
+  readonly limit: number;
+  readonly offset: number;
+  readonly includeUrl: boolean;
 }
 
-function containsChildren(graph: KnowledgeGraph): Map<string, string[]> {
-  const children = new Map<string, string[]>();
-  for (const edge of graph.edges) {
-    if (edge.type !== "contains") continue;
-    children.set(edge.from, [...(children.get(edge.from) ?? []), edge.to]);
-  }
-  return children;
+/** One page of documents in path order. */
+function listDocuments(index: KiaraIndex, options: ListOptions) {
+  const folder = options.folder.replace(/^(?:\.?\/)+/, "").replace(/\/+$/, "");
+  const matching = index.graph.nodes
+    .flatMap((node) => (isNodeType(node, "document") ? [node] : []))
+    .filter((node) => folder === "" || node.path.startsWith(`${folder}/`));
+  if (folder !== "" && matching.length === 0) throw new Error(`no documents under folder "${folder}"`);
+  const full = options.content === "paragraphs";
+  const sources = new Map(index.documents.map((doc) => [doc.path, doc]));
+  const documents = matching.slice(options.offset, options.offset + options.limit).map((node) => {
+    const { type, description } = documentFacts(index.graph, node.path);
+    const source = full ? sources.get(node.path) : undefined;
+    return {
+      path: node.path,
+      title: node.title ?? node.path,
+      ...(type ? { type } : {}),
+      ...(description ? { description } : {}),
+      ...(node.url && (full || options.includeUrl) ? { url: node.url } : {}),
+      ...(full ? { paragraphs: source ? documentParagraphs(source).map((paragraph) => paragraph.text) : [] } : {}),
+    };
+  });
+  const next = options.offset + documents.length;
+  return {
+    total: matching.length,
+    documents,
+    ...(documents.length > 0 && next < matching.length ? { nextOffset: next } : {}),
+  };
 }
 
 function errorResult(error: unknown): CallToolResult {
@@ -556,13 +539,20 @@ export async function createKiaraMcpServer(options: KiaraMcpOptions): Promise<Mc
     {
       title: "List indexed documents",
       description:
-        "List every document in the Kiara knowledge graph with its path, title, OKF type and " +
-        "description (when present) and paragraph texts.",
-      inputSchema: {},
+        "List indexed documents with path, title, OKF type and description, 100 at a time. " +
+        "total is the full count; when nextOffset is present, pass it as offset for the next page. " +
+        "To find something specific, use search instead.",
+      inputSchema: {
+        folder: z.string().trim().default("").describe('Only documents under this folder, e.g. "guides". Default: all.'),
+        content: z.enum(["summary", "paragraphs"]).default("summary")
+          .describe('"summary" (default): path, title, type and description. "paragraphs": also every paragraph, which can be very large.'),
+        limit: z.number().int().min(1).max(1000).default(100).describe("Maximum documents to return (1-1000, default 100)."),
+        offset: z.number().int().min(0).default(0).describe("Documents to skip; pass nextOffset from the previous page."),
+      },
     },
-    async () => {
+    async ({ folder, content, limit, offset }) => {
       try {
-        const payload = { documents: listDocuments(current.graph) };
+        const payload = listDocuments(current, { folder, content, limit, offset, includeUrl: Boolean(options.baseUrl) });
         return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
       } catch (error) {
         return errorResult(error);
@@ -575,20 +565,35 @@ export async function createKiaraMcpServer(options: KiaraMcpOptions): Promise<Mc
     {
       title: "Get document content",
       description:
-        "Return the full text of one indexed document by its path (as listed by " +
-        "list_documents or search results).",
+        "Return one indexed document by its path (from search or list_documents). " +
+        "Pass startLine and endLine to read only part of it, e.g. the lines around a search match.",
       inputSchema: {
         path: z
           .string()
           .trim()
           .min(1)
           .describe("Corpus-relative document path, e.g. guides/payments.md"),
+        startLine: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe("First line to return (1-based). Use matchLines from search."),
+        endLine: z
+          .number()
+          .int()
+          .min(1)
+          .optional()
+          .describe("Last line to return, inclusive."),
       },
     },
-    async ({ path }) => {
+    async ({ path, startLine, endLine }) => {
       try {
         const fileContent = readDocumentContent(current, path);
-        const payload = { filename: path, fileContent };
+        const payload =
+          startLine === undefined && endLine === undefined
+            ? { filename: path, fileContent }
+            : { filename: path, ...sliceLines(fileContent, startLine, endLine) };
         return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
       } catch (error) {
         return errorResult(error);

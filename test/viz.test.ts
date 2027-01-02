@@ -65,6 +65,16 @@ describe("buildVizData", () => {
     expect(node("pages/about.html").html).not.toContain("<head>");
   });
 
+  it("renders explicit {#id} heading anchors without the brace text", () => {
+    const data = buildVizData(
+      [{ path: "guides/install.md", content: "# Install\n\n## Install it {#get-it}\n\nRun the installer.\n" }],
+      { title: "Test docs" },
+    );
+    const html = data.nodes[0].html;
+    expect(html).toContain('<h2 id="get-it">Install it</h2>');
+    expect(html).not.toContain("{#get-it}");
+  });
+
   it("labels front-matter relationships", () => {
     const okf = buildVizData([
       { path: "metrics/new.md", content: "---\ntype: Metric\ntitle: New\nsources:\n  - resource: /tables/orders.md\n---\nBody\n" },

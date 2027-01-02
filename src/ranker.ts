@@ -1,5 +1,6 @@
 import { KeywordSearch, Store, defineSchema } from "@kapoorlabs/kiara-ts";
 import { buildSchemaFieldsV2 } from "./fields.js";
+import { htmlToText } from "./html.js";
 import {
   normalizeQuery,
   normalizeText,
@@ -301,7 +302,9 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
         }
       }
     }
-    for (const token of content.toLowerCase().split(/[\p{P}\p{S}\s]+/u)) {
+    // Tag and attribute names are not page text.
+    const countable = /\.html?$/i.test(paths[d]!) ? htmlToText(content) : content;
+    for (const token of countable.toLowerCase().split(/[\p{P}\p{S}\s]+/u)) {
       if (token === "") continue;
       if (exactEnabled) {
         const x = exactToken(token);
@@ -490,6 +493,12 @@ export function createFileRanker(bundle: SiteSearchBundleV2, options: FileRanker
           corrected[from] ??= to;
         }
       }
+    }
+    // Section-depth graphs omit text under deeper headings; the word counts cover the whole file.
+    for (const t of queryTerms) {
+      const id = lex.vocab.get(t);
+      if (id === undefined) continue;
+      for (let p = lex.start[B]![id]!; p < lex.start[B]![id + 1]!; p++) candidates.add(lex.docs[B]![p]!);
     }
     const docs = [...candidates];
     scoreInto(lex, docs, queryTerms);

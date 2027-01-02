@@ -15,6 +15,7 @@ import { DEFAULT_STOPWORDS } from "../pipeline/stopwords.js";
 import { DEFAULT_SYNONYM_GROUPS } from "../pipeline/synonyms.js";
 import type { SiteSearchBundleV2 } from "../types.js";
 import { resolveLink } from "../graph/links.js";
+import { splitHeadingId } from "../graph/markdown-tree.js";
 import { parseFrontMatterBlock, scalarText } from "../okf/frontmatter.js";
 import type { IndexDocument } from "../indexer.js";
 import { VIEWER_TEMPLATE } from "./template.js";
@@ -123,21 +124,29 @@ function escapeHtml(text: string): string {
 function slugify(text: string): string {
   return text
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .replace(/[^\p{L}\p{M}\p{N}\s-]/gu, "")
     .trim()
     .replace(/\s+/g, "-");
 }
 
 /** Give headings ids (when missing) so `#anchor` links scroll inside the overlay. */
 function addHeadingIds(html: string): string {
-  const seen = new Map<string, number>();
+  const used = new Set<string>();
+  for (const [, , attrs, inner] of html.matchAll(HEADING_TAG)) {
+    const { id } = splitHeadingId(inner!);
+    if (id && !/\bid\s*=/.test(attrs!)) used.add(id);
+  }
   return html.replace(HEADING_TAG, (whole, level: string, attrs: string, inner: string) => {
     if (/\bid\s*=/.test(attrs)) return whole;
-    const base = slugify(stripTags(inner)) || "section";
-    const count = seen.get(base) ?? 0;
-    seen.set(base, count + 1);
-    const id = count === 0 ? base : `${base}-${count}`;
-    return `<h${level} id="${escapeAttr(id)}"${attrs}>${inner}</h${level}>`;
+    const heading = splitHeadingId(inner);
+    let id = heading.id;
+    if (!id) {
+      const base = slugify(stripTags(inner)) || "section";
+      id = base;
+      for (let suffix = 1; used.has(id); suffix++) id = `${base}-${suffix}`;
+      used.add(id);
+    }
+    return `<h${level} id="${escapeAttr(id)}"${attrs}>${heading.text}</h${level}>`;
   });
 }
 
